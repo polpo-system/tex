@@ -1449,7 +1449,8 @@ BEGIN
 	TG.nonewcontrolsequence := TRUE;
 END initprim;
 
-PROCEDURE TeX*;
+(* polpo: TeX and LaTeX each choose their format: after LaTeX, TeX loaded lplain.fmt too *)
+PROCEDURE Run;
 VAR goto : INTEGER;
 BEGIN
 	TG.InitGlob;
@@ -1636,11 +1637,16 @@ LOOP
 (* 9999 :  *)
 	TG.readyalready := 0;
 	TG.Cleanup  (* polpo: after errors too without a trap: TeX has told what happened, and in the log *)
+END Run;
+
+PROCEDURE TeX*;
+BEGIN
+	TG.LaTeX := FALSE;	Run
 END TeX;
 
 PROCEDURE LaTeX*;
 BEGIN (* LaTeX *)
-	TG.LaTeX := TRUE;	TeX
+	TG.LaTeX := TRUE;	Run
 END LaTeX;
 
 PROCEDURE TeXDebugOn*;
