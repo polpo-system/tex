@@ -40,7 +40,7 @@ CONST
 	mintrieop* = 0;
 	maxtrieop* = 500;
 	dvibufsize* = 16384;
-	PATHMAX* = 40;
+	PATHMAX* = 255;  (* polpo: the longest file name *)
 	poolname* = "tex.pool";	(*"texformats:tex.pool                     ";*)
 	memtop* = 262140;
 
@@ -127,7 +127,7 @@ VAR
 	bad* : LONGINT;
 	(*xord* : ARRAY 256 OF ASCIIcode;*)
 	(*xchr* : ARRAY 256 OF CHAR;	(*ASCIIcode;*)*)
-	nameoffile* : ARRAY 41 (*40*) OF CHAR;
+	nameoffile* : ARRAY 262 OF CHAR;  (* polpo: PATHMAX, ".tex" and 0X *)
 	namelength* : LONGINT;
 	buffer* : GenLongintPtr;	(*ARRAY 3001 OF ASCIIcode;*)
 	first* : LONGINT;
@@ -871,6 +871,7 @@ CONST
 	OldTextBlockId = 1X;	OldTextSpex = 0F0X;
 VAR
 	ch, type, tag : CHAR;	len, hlen, tlen : LONGINT;
+	path : ARRAY 272 OF CHAR;	i, j : LONGINT;
 
 	PROCEDURE pchar(ch : CHAR);
 	BEGIN (* pchar *)
@@ -889,9 +890,13 @@ VAR
 BEGIN (* reset *)
 	Debug("TG.reset");
 	f := Files.Old(nameoffile);	(* open old file for input *)
+	IF (f = NIL) & (nameoffile[0] # "/") THEN	(* polpo: then in share/tex/ of polpo, where the package keeps them *)
+		path := "share/tex/";	i := 0;	j := 10;
+		WHILE nameoffile[i] # 0X DO path[j] := nameoffile[i];	INC(i);	INC(j) END;
+		path[j] := 0X;	f := Files.Old(path)
+	END;
 	IF f = NIL THEN
-		termwritestring("Couldn't open old file:  ");	termwritestring(nameoffile);	termwriteln;
-		RETURN FALSE	(* old file doesn't exist *)
+		RETURN FALSE	(* old file doesn't exist; polpo: TeX says so itself *)
 	END; (* IF *)
 	Debug("Opened old file:  ");	Debug(nameoffile);
 	Files.Set(r, f, 0);
@@ -939,40 +944,22 @@ END reset;
 
 PROCEDURE rewrite*(VAR f : Files.File; VAR r : Files.Rider) : BOOLEAN;
 (* Open a file for output, setting the rider to the first byte.  If the file exists, clobber it. *)
-VAR name : ARRAY 40 OF CHAR;
+(* polpo: always a new file in the current directory: Files.Old also finds files of polpo's root and share/,
+	and the old code registered them again *)
 BEGIN (* rewrite *)
 	Debug("TG.rewrite");
-	f := Files.Old(nameoffile);	(* see if the file already exists *)
-	IF f = NIL THEN	(* the file doesn't exist, so create a new one *)
-		f := Files.New(nameoffile);
-		IF f = NIL THEN
-			termwritestring("Couldn't open new file:  ");	termwritestring(nameoffile);
-			termwriteln;	RETURN FALSE	(* creation of new file failed *)
-		ELSE	(* register new file and open it again *)
-			Files.Register(f);	f := Files.Old(nameoffile);
-			IF f = NIL THEN
-				termwritestring("Couldn't open old file:  ");	termwritestring(nameoffile);
-				termwriteln;	RETURN FALSE
-			ELSE
-				Debug("Opened new file:  ");	Debug(nameoffile);
-				Files.Set(r, f, 0);	RETURN TRUE
-			END (* IF *)
-		END (* IF *)
-	ELSE
-		Files.Register(f);	f := Files.New(nameoffile);	(* deregister old file, and create a new one *)
-		IF f = NIL THEN
-			termwritestring("Couldn't open new file:  ");	termwritestring(nameoffile);
-			termwriteln;	RETURN FALSE
-		ELSE
-			Files.Register(f);	f := Files.Old(nameoffile);	(* register new file and open it again *)
-			IF f = NIL THEN
-				RETURN FALSE
-			ELSE
-				Debug("Opened new file:  ");	Debug(nameoffile);
-				Files.Set(r, f, 0);	RETURN TRUE
-			END (* IF *)
-		END (* IF *)
-	END (* IF *)
+	f := Files.New(nameoffile);
+	IF f = NIL THEN
+		termwritestring("Couldn't open new file:  ");	termwritestring(nameoffile);
+		termwriteln;	RETURN FALSE	(* creation of new file failed *)
+	END;
+	Files.Register(f);	f := Files.Old(nameoffile);	(* register new file and open it again *)
+	IF f = NIL THEN
+		termwritestring("Couldn't open old file:  ");	termwritestring(nameoffile);
+		termwriteln;	RETURN FALSE
+	END;
+	Debug("Opened new file:  ");	Debug(nameoffile);
+	Files.Set(r, f, 0);	RETURN TRUE
 END rewrite;
 
 PROCEDURE eof*(r : Files.Rider) : BOOLEAN;
@@ -3738,6 +3725,7 @@ BEGIN
 			nameoffile[k-1] := CHR(c);	(*xchr[c]*)
 		END (* IF *);
 	END (* FOR *);
+	IF k > PATHMAX THEN k := PATHMAX END;  (* polpo: the 0X below stays in nameoffile *)
 	IF k < PATHMAX THEN
 		namelength := k
 	ELSE
@@ -4385,8 +4373,8 @@ END loadfmtfile;
 
 PROCEDURE initterminal*() : BOOLEAN;
 (* LABEL : 10 *)
-VAR i : SHORTINT;
-	name : ARRAY 40 OF CHAR;
+VAR i : LONGINT;
+	name : ARRAY 256 OF CHAR;
 BEGIN
 	Debug("TG.initterminal");
 	In.Open;
