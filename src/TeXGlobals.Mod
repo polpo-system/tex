@@ -851,7 +851,7 @@ BEGIN (* round *)
 			IF r >= 0.0 THEN
 				RETURN ENTIER(r + 0.5)
 			ELSE
-				RETURN ENTIER(r + 0.5)
+				RETURN -ENTIER(0.5 - r)  (* polpo: halves away from zero, as Pascal rounds *)
 			END (* IF *)
 		END (* IF *)
 	END (* IF *)
