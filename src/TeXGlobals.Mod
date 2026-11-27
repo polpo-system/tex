@@ -1255,6 +1255,28 @@ BEGIN (* inputln *)
 	RETURN TRUE
 END inputln;
 
+(* polpo: a line from the terminal into buffer[first..last-1], as inputln reads one from a file; FALSE at the end
+	of the input, and without a terminal (in the desktop, or with the input from a file) *)
+PROCEDURE terminputln*() : BOOLEAN;
+VAR ch : CHAR;
+	ok : BOOLEAN;
+BEGIN
+	last := first;
+	IF ~Out.Terminal() THEN RETURN FALSE END;
+	ok := Out.ReadChar(ch);
+	IF ~ok THEN RETURN FALSE END;
+	WHILE ok & (ch # LF) DO
+		IF last < bufsize THEN buffer[last] := ORD(ch); INC(last) END;
+		ok := Out.ReadChar(ch)
+	END;
+	buffer[last] := ORD(SPC);
+	IF last >= maxbufstack THEN maxbufstack := last END;
+	WHILE (last > first) & ((buffer[last-1] = ORD(SPC)) OR (buffer[last-1] = ORD(TAB)) OR (buffer[last-1] = ORD(CR))) DO
+		DEC(last)
+	END;
+	RETURN TRUE
+END terminputln;
+
 PROCEDURE closefilesandterminate*;
 VAR
 	k : LONGINT;

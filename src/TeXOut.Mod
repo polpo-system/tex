@@ -3,9 +3,10 @@ Refer to the general ETH Oberon System license contract available at: http://www
 
 MODULE TeXOut;	(* based on Out *)
 
-(* polpo: through Out, so the messages go to the terminal in the console and to System.Log in the desktop *)
+(* polpo: through Out, so the messages go to the terminal in the console and to System.Log in the desktop;
+	Terminal and ReadChar give TeX the terminal of the console for its questions *)
 
-IMPORT Out;
+IMPORT Out, Linux0, termios, SYSTEM;
 
 (** Write character. *)
 PROCEDURE Char* (ch: CHAR);
@@ -36,5 +37,16 @@ END LongReal;
 PROCEDURE Ln*;
 BEGIN Out.Ln
 END Ln;
+
+(** TRUE when the output goes to the terminal and the standard input is one, so that TeX can ask *)
+PROCEDURE Terminal* (): BOOLEAN;
+VAR t: termios.Termios;
+BEGIN RETURN (Out.writer = NIL) & (termios.Get(0, t) = 0)
+END Terminal;
+
+(** Read a character from the standard input; FALSE at its end *)
+PROCEDURE ReadChar* (VAR ch: CHAR): BOOLEAN;
+BEGIN RETURN Linux0.Read0(0, SYSTEM.ADR(ch), 1) = 1
+END ReadChar;
 
 END TeXOut.

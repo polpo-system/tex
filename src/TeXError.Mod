@@ -337,7 +337,7 @@ VAR
 	k : LONGINT;
 BEGIN
 	Debug("TE.terminput");
-	IF ~inputln(TG.stdinrider, TRUE) THEN
+	IF ~TG.terminputln() THEN  (* polpo: the terminal of the console *)
 		fatalerror(261)
 	END (* IF *);
 	TG.termoffset := 0;

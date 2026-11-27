@@ -1605,6 +1605,12 @@ LOOP
 			INC(TG.curinput.locfield)
 		END (* WHILE *);
 	END (* IF *);
+	IF Out.Terminal() THEN  (* polpo: \errorstopmode with a terminal, \nonstopmode without (the formats keep the mode
+		they were made in) *)
+		TG.interaction := 3
+	ELSE
+		TG.interaction := 1
+	END;
 	IF (TG.eqtb[12711-1].int < 0) OR (TG.eqtb[12711-1].int > 255) THEN
 		DEC(TG.curinput.limitfield)
 	ELSE
