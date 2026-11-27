@@ -116,6 +116,7 @@ VAR
 	DEBUG* : BOOLEAN;
 	LaTeX* : BOOLEAN;
 	exitTeX : BOOLEAN;
+	closing : BOOLEAN;  (* polpo: jumpout is closing the files *)
 	debuglines : LONGINT;
 	maketextex* : BOOLEAN;
 	maketextfm* : BOOLEAN;
@@ -525,10 +526,14 @@ BEGIN (* uexit *)
 	END (* IF *)
 END uexit;
 
+PROCEDURE ^closefilesandterminate*;
+
 PROCEDURE jumpout*;
 BEGIN
 	Debug("TG.jumpout");
-	(*closefilesandterminate;*)
+	IF ~closing THEN  (* polpo: as TeX at end_of_TEX: the DVI file and the log are finished *)
+		closing := TRUE;	closefilesandterminate
+	END;
 	readyalready := 0;
 	Cleanup;
 	IF (history # 0) & (history # 1) THEN
@@ -4386,6 +4391,7 @@ BEGIN
 	Cleanup;
 	debuglines := 0;
 	exitTeX := FALSE;
+	closing := FALSE;
 	NEW(mem, 262141);
 	(*Out.String("Init: ADR(mem)="); Out.Int(S.VAL(LONGINT, mem),1); Out.Ln;*)
 	NEW(eqtb, 13506);

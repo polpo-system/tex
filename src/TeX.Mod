@@ -1629,11 +1629,7 @@ LOOP
 
 (* 9999 :  *)
 	TG.readyalready := 0;
-	IF (TG.history # 0) & (TG.history # 1) THEN
-		uexit(1)
-	ELSE
-		uexit(0)
-	END (* IF *)
+	TG.Cleanup  (* polpo: after errors too without a trap: TeX has told what happened, and in the log *)
 END TeX;
 
 PROCEDURE LaTeX*;
