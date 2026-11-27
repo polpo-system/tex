@@ -682,17 +682,20 @@ BEGIN (* getchar *)
 	Files.Read(fmtfilerider, ch);	RETURN ch
 END getchar;
 
+(* polpo: the four bytes of x from x[i] on as a big-endian number, on machines of either byte order *)
+PROCEDURE BigEndianAt(VAR x : ARRAY OF CHAR; i : LONGINT) : LONGINT;
+VAR n : LONGINT;
+BEGIN
+	n := ORD(x[i]);	IF n >= 128 THEN n := n - 256 END;
+	RETURN ((n*256 + ORD(x[i+1]))*256 + ORD(x[i+2]))*256 + ORD(x[i+3])
+END BigEndianAt;
+
 PROCEDURE ReadLongBigEndian() : LONGINT;
 VAR x : ARRAY 4 OF CHAR;
-	int : LONGINT;
-	tmp : CHAR;
 BEGIN (* ReadLongBigEndian *)
 	(*Debug("TG.ReadLongBigEndian");*)
 	Files.ReadBytes(fmtfilerider, x, 4);
-	tmp := x[0];	x[0] := x[3];	x[3] := tmp;
-	tmp := x[1];	x[1] := x[2];	x[2] := tmp;
-	S.MOVE(S.ADR(x), S.ADR(int), 4);
-	RETURN int
+	RETURN BigEndianAt(x, 0)
 END ReadLongBigEndian;
 
 PROCEDURE undumpint(VAR x : LONGINT);
@@ -701,47 +704,30 @@ BEGIN (* undumpint *)
 	x := ReadLongBigEndian();
 END undumpint;
 
-PROCEDURE BigEndianToLongint(tmp : ARRAY OF CHAR) : LONGINT;
-VAR swapchar : CHAR;
-	int : LONGINT;
+PROCEDURE BigEndianToLongint(VAR tmp : ARRAY OF CHAR) : LONGINT;
 BEGIN (* BigEndianToLongint *)
-	swapchar := tmp[0];	tmp[0] := tmp[3];	tmp[3] := swapchar;
-	swapchar := tmp[1];	tmp[1] := tmp[2];	tmp[2] := swapchar;
-	S.MOVE(S.ADR(tmp), S.ADR(int), 4);
-	RETURN int
+	RETURN BigEndianAt(tmp, 0)
 END BigEndianToLongint;
 
-PROCEDURE BigEndianToReal(VAR tmp : ARRAY OF CHAR) : REAL;
+PROCEDURE BigEndianToReal(VAR tmp : ARRAY OF CHAR) : glueratio;
 BEGIN (* BigEndianToReal *)
 	(*Debug("BigEndianToReal");*)
 	RETURN 0.0
 END BigEndianToReal;
 
-PROCEDURE BigEndianToTwohalves(x : ARRAY OF CHAR) : twohalves;
-VAR tmp : twohalves;
-	swapchar : CHAR;
+(* polpo: the results in VAR parameters (the other compilers return basic types only) *)
+PROCEDURE BigEndianToTwohalves(VAR x : ARRAY OF CHAR; VAR tmp : twohalves);
 BEGIN (* BigEndianToTwohalves *)
 (* 4 BYTE halfwords *)
 	(*Debug("BigEndianToTwohalves");*)
-	swapchar := x[0];	x[0] := x[3];	x[3] := swapchar;
-	swapchar := x[1];	x[1] := x[2];	x[2] := swapchar;
-
-	swapchar := x[4];	x[4] := x[7];	x[7] := swapchar;
-	swapchar := x[5];	x[5] := x[6];	x[6] := swapchar;
-	
-	S.MOVE(S.ADR(x[0]), S.ADR(tmp.rh), 4);	S.MOVE(S.ADR(x[4]), S.ADR(tmp.lh), 4);
-	tmp.b0 := S.VAL(LONGINT, S.VAL(SET, LONG(LONG(S.VAL(SHORTINT, x[7])))) * S.VAL(SET, 0FFH));
-	tmp.b1 := S.VAL(LONGINT, S.VAL(SET, LONG(LONG(S.VAL(SHORTINT, x[6])))) * S.VAL(SET, 0FFH));
-
-	RETURN tmp
+	tmp.rh := BigEndianAt(x, 0);	tmp.lh := BigEndianAt(x, 4);
+	tmp.b0 := ORD(x[4]);	tmp.b1 := ORD(x[5])
 END BigEndianToTwohalves;
 
-PROCEDURE BigEndianToFourquarters(VAR x : ARRAY OF CHAR) : fourquarters;
-VAR tmp : fourquarters;
+PROCEDURE BigEndianToFourquarters(VAR x : ARRAY OF CHAR; VAR tmp : fourquarters);
 BEGIN (* BigEndianToFourquarters *)
 	(*Debug("BigEndianToFourquarters");*)
-	tmp.b0 := ORD(x[0]);	tmp.b1 := ORD(x[1]);	tmp.b2 := ORD(x[2]);	tmp.b3 := ORD(x[3]);
-	RETURN tmp
+	tmp.b0 := ORD(x[0]);	tmp.b1 := ORD(x[1]);	tmp.b2 := ORD(x[2]);	tmp.b3 := ORD(x[3])
 END BigEndianToFourquarters;
 
 PROCEDURE undumpmemoryword(dest: GenMemPtrType; pos, len : LONGINT);
@@ -753,8 +739,8 @@ BEGIN (* undumpmemoryword *)
 		Files.ReadBytes(fmtfilerider, tmp, 8);
 		dest[pos].int := BigEndianToLongint(tmp);
 		dest[pos].gr := BigEndianToReal(tmp);
-		dest[pos].hh := BigEndianToTwohalves(tmp);
-		dest[pos].qqqq := BigEndianToFourquarters(tmp);
+		BigEndianToTwohalves(tmp, dest[pos].hh);
+		BigEndianToFourquarters(tmp, dest[pos].qqqq);
 		INC(pos)
 	END; (* FOR *)
 END undumpmemoryword;
@@ -766,7 +752,7 @@ BEGIN (* undumptwohalves *)
 	(*Debug("TG.undumptwohalves");*)
 	FOR i := 0 TO len-1 DO
 		Files.ReadBytes(fmtfilerider, tmp, 8);
-		dest[pos] := BigEndianToTwohalves(tmp);
+		BigEndianToTwohalves(tmp, dest[pos]);
 		INC(pos)
 	END; (* FOR *)
 END undumptwohalves;
@@ -778,7 +764,7 @@ BEGIN (* undumpfourquarters *)
 	(*Debug("TG.undumpfourquarters");*)
 	FOR i := 0 TO len-1 DO
 		Files.ReadBytes(fmtfilerider, tmp, 4);
-		dest[pos] := BigEndianToFourquarters(tmp);
+		BigEndianToFourquarters(tmp, dest[pos]);
 		INC(pos)
 	END; (* FOR *)
 END undumpfourquarters;
@@ -814,7 +800,7 @@ BEGIN (* undump2char *)
 	(*Debug("TG.undumpchar");*)
 	FOR i := 0 TO len-1 DO
 		Files.ReadBytes(fmtfilerider, tmp, 2);
-		dest[pos] := (ORD(tmp[0])*256) + ORD(tmp[1]);
+		dest[pos] := (LONG(ORD(tmp[0]))*256) + ORD(tmp[1]);
 		INC(pos)
 	END; (* FOR *)
 END undump2char;
