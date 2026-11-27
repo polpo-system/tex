@@ -3,42 +3,38 @@ Refer to the general ETH Oberon System license contract available at: http://www
 
 MODULE TeXOut;	(* based on Out *)
 
-IMPORT Display, Texts, Oberon;
+(* polpo: through Out, so the messages go to the terminal in the console and to System.Log in the desktop *)
 
-VAR W: Texts.Writer;
+IMPORT Out;
 
 (** Write character. *)
 PROCEDURE Char* (ch: CHAR);
-BEGIN
-	Texts.Write(W, ch);
-	IF (ch = "]") OR (ch = 0DX) THEN Texts.Append(Oberon.Log, W.buf) END
+BEGIN Out.Char(ch)
 END Char;
 
 (** Write a string. *)
 PROCEDURE String* (str: ARRAY OF CHAR);
-BEGIN Texts.WriteString(W, str)
+BEGIN Out.String(str)
 END String;
 
 (** Write the integer i in n field positions. *)
 PROCEDURE Int* (i, n: LONGINT);
-BEGIN Texts.WriteInt(W, i, n)
+BEGIN Out.Int(i, n)
 END Int;
 
 (** Write the real x in n field positions. *)
 PROCEDURE Real* (x: REAL; n: INTEGER);
-BEGIN Texts.WriteReal(W, x, n)
+BEGIN Out.Real(x, n)
 END Real;
 
 (** Write the longreal x in n field positions. *)
 PROCEDURE LongReal* (x: LONGREAL; n: INTEGER);
-BEGIN Texts.WriteLongReal(W, x, n)
+BEGIN Out.LongReal(x, n)
 END LongReal;
 
 (** Write a carriage return (CR or end-of-line). *)
 PROCEDURE Ln*;
-BEGIN Texts.WriteLn(W); Texts.Append(Oberon.Log, W.buf)
+BEGIN Out.Ln
 END Ln;
 
-BEGIN
-	Texts.OpenWriter(W)
 END TeXOut.

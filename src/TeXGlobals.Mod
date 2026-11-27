@@ -11,7 +11,7 @@ Refer to the general ETH Oberon System license contract available at: http://www
 
 MODULE TeXGlobals;
 
-IMPORT Files, In, Out := TeXOut, Strings, S := SYSTEM, Oberon;
+IMPORT Files, In, Out := TeXOut, Strings, S := SYSTEM, Oberon := Oberon0;
 
 CONST
 	(* change this when a new version is released *)
