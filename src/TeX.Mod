@@ -1653,6 +1653,16 @@ BEGIN (* TeXDebugOff *)
 	TG.DEBUG := FALSE
 END TeXDebugOff;
 
+(* polpo: what the commands do *)
+PROCEDURE Help*;
+BEGIN
+	Out.String("TeX.TeX file      typesets file.tex with plain TeX (plain.fmt) into file.dvi, the log into file.log");	Out.Ln;
+	Out.String("TeX.LaTeX file    the same with LaTeX 2e (lplain.fmt)");	Out.Ln;
+	Out.String("TeX looks for its files in the current directory, on the search path of polpo and in share/tex/,");	Out.Ln;
+	Out.String("and writes into the current directory. On a terminal it asks after an error (Enter goes on, X stops,");	Out.Ln;
+	Out.String("H explains), elsewhere it goes on as in \nonstopmode. tools/TeX.Tool has examples.");	Out.Ln
+END Help;
+
 
 
 BEGIN (* TeX *)

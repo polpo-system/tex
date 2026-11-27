@@ -4380,7 +4380,7 @@ BEGIN
 	In.Open;
 	In.String(name);
 	IF ~In.Done THEN
-		termwriteln;	termwritestring("Couldn't find the filename to TeX!?!");	termwriteln;
+		termwritestring("usage: TeX.TeX file (plain TeX) or TeX.LaTeX file (LaTeX); TeX.Help says more");	termwriteln;
 		RETURN FALSE
 	END; (* IF *)
 	i := 0;	last := first;
