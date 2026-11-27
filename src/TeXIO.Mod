@@ -14,20 +14,6 @@ MODULE TeXIO;
 IMPORT TG := TeXGlobals, TE := TeXError, Files;
 
 
-(* ------------------------- FORWARD DECLARATIONS --------------------------- *)
-
-
-PROCEDURE ^scanfourbitint*;
-PROCEDURE ^scancharnum*;
-PROCEDURE ^scaneightbitint*;
-PROCEDURE ^expand*;
-PROCEDURE ^getxtoken*;
-PROCEDURE ^xtoken*;
-PROCEDURE ^vlistout;
-PROCEDURE ^preparemag*;
-PROCEDURE ^findfontdimen*(writing : BOOLEAN);
-
-
 (* --------------------------------------------------------------------------- *)
 
 
@@ -129,6 +115,20 @@ VAR
 	getnode : PROCEDURE (s : LONGINT) : TG.halfword;
 	wmakenamestring : PROCEDURE (VAR f : TG.wordfile) : TG.strnumber;
 	sortavail : PROCEDURE;
+
+
+(* ------------------------- FORWARD DECLARATIONS --------------------------- *)
+
+
+PROCEDURE ^scanfourbitint*;
+PROCEDURE ^scancharnum*;
+PROCEDURE ^scaneightbitint*;
+PROCEDURE ^expand*;
+PROCEDURE ^getxtoken*;
+PROCEDURE ^xtoken*;
+PROCEDURE ^vlistout;
+PROCEDURE ^preparemag*;
+PROCEDURE ^findfontdimen*(writing : BOOLEAN);
 
 
 (* --------------------------------------------------------------------------- *)

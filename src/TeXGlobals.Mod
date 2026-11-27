@@ -557,6 +557,20 @@ PROCEDURE ^printfilename*(n, a, e : LONGINT);
 PROCEDURE ^showbox*(p : halfword);
 PROCEDURE ^printscaled*(s : scaled);
 PROCEDURE ^printmode*(m : LONGINT);
+(* polpo: the compilers other than the x86 one want a procedure declared before its use *)
+PROCEDURE ^dviswap*;
+PROCEDURE ^printnl*(s : strnumber);
+PROCEDURE ^dvifour*(x : LONGINT);
+PROCEDURE ^dvifontdef*(f : internalfontnumber);
+PROCEDURE ^writedvi*(a, b : dviindex);
+PROCEDURE ^slowprint*(s : LONGINT);
+PROCEDURE ^print*(s : LONGINT);
+PROCEDURE ^printint*(n : LONGINT);
+PROCEDURE ^printchar*(s : ASCIIcode);
+PROCEDURE ^println*;
+PROCEDURE ^printtotals;
+PROCEDURE ^showinfo;
+PROCEDURE ^printskipparam(n : LONGINT);
 
 
 (* -------------------------------ADDITIONS TO TeX--------------------------- *)
