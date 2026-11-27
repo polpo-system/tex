@@ -40,7 +40,7 @@ VAR
 	showactivities : PROCEDURE;
 	printmeaning : PROCEDURE;
 	tokenshow : PROCEDURE (p : TG.halfword);
-	round : PROCEDURE (num : REAL) : LONGINT;
+	round : PROCEDURE (num : TG.glueratio) : LONGINT;
 	slowprint : PROCEDURE (s : LONGINT);
 	Debug : PROCEDURE (str : ARRAY OF CHAR);
 	DebugPrintValue : PROCEDURE (str : ARRAY OF CHAR; int : LONGINT);
@@ -1362,7 +1362,7 @@ END mathlimitswitch;
 
 PROCEDURE makeaccent*;
 VAR
-	s, t : REAL;
+	s, t : TG.glueratio;
 	p, q, r : TG.halfword;
 	f : TG.internalfontnumber;
 	a, h, x, w, delta : TG.scaled;
@@ -1375,7 +1375,7 @@ BEGIN
 	p := newcharacter(f, TG.curval);
 	IF p # 0 THEN
 		x := TG.fontinfo[5+TG.parambase[f]].int;
-		s := TG.fontinfo[1+TG.parambase[f]].int/65536.0;
+		s := TG.fontinfo[1+TG.parambase[f]].int/65536.0D0;
 		tmp := TG.charbase[f]+TG.mem[p].hh.b1;
 		a := TG.fontinfo[TG.widthbase[f]+TG.fontinfo[tmp].qqqq.b0].int;
 		doassignments;
@@ -1392,7 +1392,7 @@ BEGIN
 			END (* IF *)
 		END (* IF *);
 		IF q # 0 THEN
-			t := TG.fontinfo[1+TG.parambase[f]].int/65536.0;
+			t := TG.fontinfo[1+TG.parambase[f]].int/65536.0D0;
 			i := TG.fontinfo[TG.charbase[f]+TG.mem[q].hh.b1].qqqq;
 			w := TG.fontinfo[TG.widthbase[f]+i.b0].int;
 			h := TG.fontinfo[TG.heightbase[f]+(i.b1) DIV 16].int;
@@ -1400,7 +1400,7 @@ BEGIN
 				p := hpack(p, 0, 1);
 				TG.mem[p+4].int := x-h;
 			END (* IF *);
-			delta := round((w-a)/2.0+h*t-x*s);
+			delta := round((w-a)/2.0D0+h*t-x*s);
 			r := newkern(delta);
 			TG.mem[r].hh.b1 := 2;
 			TG.mem[TG.curlist.tailfield].hh.rh := r;

@@ -60,7 +60,7 @@ VAR
 	showtokenlist : PROCEDURE (p, q : LONGINT; l : LONGINT);
 	dvifontdef : PROCEDURE (f : TG.internalfontnumber);
 	printspec : PROCEDURE (p : LONGINT; s : TG.strnumber);
-	round : PROCEDURE (num : REAL) : LONGINT;
+	round : PROCEDURE (num : TG.glueratio) : LONGINT;
 	dvipop : PROCEDURE (l : LONGINT);
 	printtwo : PROCEDURE (n : LONGINT);
 	runaway : PROCEDURE;
@@ -3323,7 +3323,7 @@ VAR
 	lx : TG.scaled;
 	outerdoingleaders : BOOLEAN;
 	edge : TG.scaled;
-	gluetemp : REAL;
+	gluetemp : TG.glueratio;
 	goto : SHORTINT;
 BEGIN
 	Debug("IO.hlistout");
@@ -3615,7 +3615,7 @@ VAR
 	lx : TG.scaled;
 	outerdoingleaders : BOOLEAN;
 	edge : TG.scaled;
-	gluetemp : REAL;
+	gluetemp : TG.glueratio;
 	goto : SHORTINT;
 BEGIN
 	Debug("IO.vlistout");

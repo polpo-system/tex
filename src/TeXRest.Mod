@@ -211,7 +211,7 @@ LOOP
 			TG.mem[r+5].hh.b1 := o;
 			TG.mem[r+5].hh.b0 := 1;
 			IF TG.totalstretch[o] # 0 THEN
-				TG.mem[r+6].gr := x/TG.totalstretch[o]
+				TG.mem[r+6].gr := (1.0D0*x)/TG.totalstretch[o]  (* polpo: in double precision *)
 			ELSE
 				TG.mem[r+5].hh.b0 := 0;
 				TG.mem[r+6].gr := 0.0;
@@ -250,7 +250,7 @@ LOOP
 			TG.mem[r+5].hh.b1 := o;
 			TG.mem[r+5].hh.b0 := 2;
 			IF TG.totalshrink[o] # 0 THEN
-				TG.mem[r+6].gr := (-x)/TG.totalshrink[o]
+				TG.mem[r+6].gr := (-1.0D0*x)/TG.totalshrink[o]
 			ELSE
 				TG.mem[r+5].hh.b0 := 0;
 				TG.mem[r+6].gr := 0.0;
@@ -468,7 +468,7 @@ LOOP
 			TG.mem[r+5].hh.b1 := o;
 			TG.mem[r+5].hh.b0 := 1;
 			IF TG.totalstretch[o] # 0 THEN
-				TG.mem[r+6].gr := x/TG.totalstretch[o]
+				TG.mem[r+6].gr := (1.0D0*x)/TG.totalstretch[o]  (* polpo: in double precision *)
 			ELSE
 				TG.mem[r+5].hh.b0 := 0;
 				TG.mem[r+6].gr := 0.0;
@@ -508,7 +508,7 @@ LOOP
 			TG.mem[r+5].hh.b1 := o;
 			TG.mem[r+5].hh.b0 := 2;
 			IF TG.totalshrink[o] # 0 THEN
-				TG.mem[r+6].gr := (-x)/TG.totalshrink[o]
+				TG.mem[r+6].gr := (-1.0D0*x)/TG.totalshrink[o]
 			ELSE
 				TG.mem[r+5].hh.b0 := 0;
 				TG.mem[r+6].gr := 0.0;

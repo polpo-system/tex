@@ -58,7 +58,7 @@ TYPE
 	packedASCIIcode* = LONGINT;
 	scaled* = LONGINT;
 	nonnegativeinteger* = LONGINT;
-	glueratio* = REAL;
+	glueratio* = LONGREAL;  (* polpo: double precision, as in TeX Live: the same glue on all machines *)
 	smallnumber* = LONGINT;
 	quarterword* = LONGINT;
 	halfword* = LONGINT;
@@ -839,7 +839,7 @@ BEGIN (* dateandtime *)
 	year := 1900 + d DIV 512
 END dateandtime;
 
-PROCEDURE round*(r : REAL) : LONGINT;
+PROCEDURE round*(r : glueratio) : LONGINT;
 BEGIN (* round *)
 	Debug("TG.round");
 	IF r > MAX(LONGINT) THEN
@@ -2562,7 +2562,7 @@ PROCEDURE shownodelist(p : LONGINT);
 (* LABEL : 10 *)
 VAR
 	n : LONGINT;
-	g : REAL;
+	g : glueratio;
 BEGIN
 	Debug("TG.shownodelist");
 	IF (poolptr-strstart[strptr]) > depththreshold THEN
