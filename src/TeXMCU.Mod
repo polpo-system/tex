@@ -1349,7 +1349,7 @@ BEGIN
 			p := TG.mem[p].hh.rh
 		END (* WHILE *);
 		TG.mem[p].hh.rh := newglue(12);
-		TG.termwritestring("rebox:  hpack 2");	TG.termwriteln;
+		(*TG.termwritestring("rebox:  hpack 2");	TG.termwriteln;*)
 		RETURN hpack(b, w, 0);
 	ELSE
 		TG.mem[b+1].int := w;
@@ -1894,7 +1894,7 @@ BEGIN
 	END (* IF *);
 	TG.mem[y+4].int := -(TG.mem[x+3].int+clr);
 	TG.mem[y].hh.rh := overbar(x, clr, TG.mem[y+3].int);
-	TG.termwritestring("makeradical:  hpack");	TG.termwriteln;
+	(*TG.termwritestring("makeradical:  hpack");	TG.termwriteln;*)
 	TG.mem[q+1].hh.lh := hpack(y, 0, 1);
 	TG.mem[q+1].hh.rh := 2;
 END makeradical;
