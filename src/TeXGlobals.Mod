@@ -443,7 +443,7 @@ BEGIN (* Debug *)
 	IF DEBUG & (debuglines >= 0) THEN
 		f := Files.Old("TeXDebug.Text");
 		IF f = NIL THEN
-			Out.String("ERROR OPENING DEBUG FILE");	Out.Ln;	HALT(666)
+			Out.String("ERROR OPENING DEBUG FILE");	Out.Ln;	HALT(100)
 		END; (* IF*)
 		Files.Set(r, f, Files.Length(f));
 		Files.WriteString(r, str);	Files.Set(r, f, Files.Pos(r)-1);
@@ -462,7 +462,7 @@ BEGIN (* DebugPrintValue *)
 	IF DEBUG & (debuglines >= 0) THEN
 		f := Files.Old("TeXDebug.Text");
 		IF f = NIL THEN
-			Out.String("ERROR OPENING DEBUG FILE");	Out.Ln;	HALT(666)
+			Out.String("ERROR OPENING DEBUG FILE");	Out.Ln;	HALT(100)
 		END; (* IF*)
 		Files.Set(r, f, Files.Length(f));
 		Strings.IntToStr(val, tmp);
@@ -483,7 +483,7 @@ BEGIN (* DebugPrintArrayValue *)
 	IF DEBUG & (debuglines >= 0) THEN
 		f := Files.Old("TeXDebug.Text");
 		IF f = NIL THEN
-			Out.String("ERROR OPENING DEBUG FILE");	Out.Ln;	HALT(666)
+			Out.String("ERROR OPENING DEBUG FILE");	Out.Ln;	HALT(100)
 		END; (* IF*)
 		Files.Set(r, f, Files.Length(f));
 		Strings.IntToStr(idx, tmp);
