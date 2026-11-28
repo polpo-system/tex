@@ -4371,16 +4371,46 @@ END; (* LOOP *)
 (* 10 :  *)
 END loadfmtfile;
 
+(* polpo: the file name (with .tex when it has no extension), where TeX looks for it: else TeX stops with a fatal
+	error in nonstop mode, which ends in a trap *)
+PROCEDURE Found(name : ARRAY OF CHAR; VAR path : ARRAY OF CHAR) : BOOLEAN;
+VAR f : Files.File;	i, j : LONGINT;	ext : BOOLEAN;
+BEGIN
+	i := 0;	ext := FALSE;
+	WHILE (name[i] # 0X) & (i < LEN(path) - 15) DO
+		IF name[i] = "." THEN ext := TRUE ELSIF name[i] = "/" THEN ext := FALSE END;
+		path[i] := name[i];	INC(i)
+	END;
+	IF ~ext THEN path[i] := ".";	path[i+1] := "t";	path[i+2] := "e";	path[i+3] := "x";	INC(i, 4) END;
+	path[i] := 0X;
+	f := Files.Old(path);
+	IF (f = NIL) & (path[0] # "/") THEN
+		j := i;	WHILE j >= 0 DO path[j + 10] := path[j];	DEC(j) END;
+		path[0] := "s";	path[1] := "h";	path[2] := "a";	path[3] := "r";	path[4] := "e";
+		path[5] := "/";	path[6] := "t";	path[7] := "e";	path[8] := "x";	path[9] := "/";
+		f := Files.Old(path)
+	END;
+	IF f # NIL THEN Files.ReleaseRead(f)
+	ELSE COPY(name, path);	IF ~ext THEN path[i-4] := ".";	path[i-3] := "t";	path[i-2] := "e";	path[i-1] := "x";	path[i] := 0X END
+	END;
+	RETURN f # NIL
+END Found;
+
 PROCEDURE initterminal*() : BOOLEAN;
 (* LABEL : 10 *)
 VAR i : LONGINT;
-	name : ARRAY 256 OF CHAR;
+	name : ARRAY 256 OF CHAR;	path : ARRAY 270 OF CHAR;
 BEGIN
 	Debug("TG.initterminal");
 	In.Open;
 	In.String(name);
 	IF ~In.Done THEN
 		termwritestring("usage: TeX.TeX file (plain TeX) or TeX.LaTeX file (LaTeX); TeX.Help says more");	termwriteln;
+		RETURN FALSE
+	END; (* IF *)
+	IF (name[0] # "\") & (name[0] # "&") & ~Found(name, path) THEN	(* polpo *)
+		termwritestring("TeX: ");	termwritestring(path);
+		termwritestring(" not found in the current directory or on the search path of polpo");	termwriteln;
 		RETURN FALSE
 	END; (* IF *)
 	i := 0;	last := first;
