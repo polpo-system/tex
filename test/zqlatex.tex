@@ -1,0 +1,26 @@
+\documentclass[11pt]{article}
+\usepackage{latexsym,ifthen,calc,array,tabularx,longtable,verbatim,multicol,alltt}
+\usepackage{amsmath,amssymb,enumerate,theorem,fancyhdr}
+\pagestyle{fancy}
+\newtheorem{thm}{Theorem}
+\begin{document}
+\title{A test of \LaTeX}\author{polpo}\date{1 January 2000}\maketitle
+\tableofcontents
+\section{Text}\label{text} Text with a footnote\footnote{A note.}, $\alpha+\beta=\gamma$,
+$\Box$, a citation \cite{knuth} and a reference to section~\ref{tables}.
+\begin{itemize}\item one\item two\end{itemize}
+\begin{enumerate}[(a)]\item first\item second\end{enumerate}
+\begin{thm} Every test has an end.\end{thm}
+\section{Mathematics}
+\begin{equation} \int_0^1 x^2\,dx = \frac13 \end{equation}
+\begin{align} a&=b+c\\ d&=e \end{align}
+$\mathbb{R}$, $\mathfrak{g}$ and $\leadsto$.
+\section{Tables}\label{tables}
+\begin{tabularx}{\linewidth}{|l|X|}\hline a&a column as wide as the rest of the line\\\hline\end{tabularx}
+\begin{longtable}{ll} left & right\\ \end{longtable}
+\begin{multicols}{2} Text in two columns, text in two columns, text in two columns.\end{multicols}
+\begin{verbatim} verbatim \text \end{verbatim}
+\begin{alltt} alltt \end{alltt}
+{\large large \Large Large \small small} \textbf{bold} \textit{italic} \textsc{Caps} \texttt{mono}
+\begin{thebibliography}{9}\bibitem{knuth} D. E. Knuth, The \TeX book.\end{thebibliography}
+\end{document}

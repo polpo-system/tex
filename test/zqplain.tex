@@ -1,0 +1,17 @@
+% plain TeX: paragraphs set to the full width, hyphenation, mathematics, fonts beyond plain.fmt,
+% an alignment, a footnote, and a file with a name of more than 40 characters
+\font\big=cmr17 \font\sans=cmss10 \font\mono=cmtt12 \font\heavy=cmbx12
+\centerline{\big A test of Oberon TeX}
+\medskip
+Typesetting means choosing the breaks of the lines of a paragraph so that every line is filled to
+the same width by stretching or shrinking the spaces between the words, and TeX looks at the whole
+paragraph at once before it decides where the lines end. Long words such as hyphenation,
+typesetting, mathematical and justification may be broken at the end of a line.\footnote*{The
+patterns that find the places of the breaks are part of the format.}
+
+{\sans Sans serif,} {\mono typewriter,} {\heavy bold extended} and {\it italic} text.
+$$\int_0^1 x^2\,dx = {1\over3}, \qquad \sum_{k=1}^n k = {n(n+1)\over2}, \qquad
+  \sqrt{a^2+b^2} \le |a|+|b|.$$
+\halign{\hfil#\quad&#\hfil\cr one&first\cr two&second\cr three&third\cr}
+\input zq-a-file-name-of-more-than-forty-characters
+\bye
