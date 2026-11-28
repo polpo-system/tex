@@ -21,7 +21,8 @@ From a Linux shell, `loksh TeX.LaTeX paper` typesets `paper.tex` in the current 
 shell of loksh it is `TeX.LaTeX paper`, and in the desktop a middle click on `TeX.LaTeX paper ~`.
 TeX reads the document from the current directory and writes the DVI file, the log and the other
 files it makes (`.aux`, `.toc`) there. LaTeX needs a second run when it says that labels may have
-changed. `tools/TeX.Tool` has the commands and a small document to try.
+changed. `TeX.LaTeX small2e` and `TeX.LaTeX sample2e` typeset the two sample documents of LaTeX,
+which are in `share/tex/`; `tools/TeX.Tool` has them to click, and a small document to write.
 
 TeX looks for a file in the current directory, then on the search path of polpo (the root,
 `share/`, `tools/`, `fonts/`), then in `share/tex/`, where this package keeps the formats, the
@@ -31,8 +32,9 @@ directory.
 On a terminal TeX stops after an error and asks: Enter goes on, X stops, H explains the error,
 I inserts what you type next. In the desktop, or with the input of loksh from a file, nobody can
 answer, so TeX goes on as in `\nonstopmode`; the messages are in `System.Log` and in the log file.
-A fatal error, such as a missing file in nonstop mode, ends the run with TRAP 99 after the DVI file
-and the log are written.
+A document that is not there is named before TeX starts. A fatal error during a run, such as a file
+that `\input` cannot find in nonstop mode, ends it with TRAP 99 after the DVI file and the log are
+written.
 
 The package tex-desktop shows the DVI files in the desktop (see below). To print them, or to
 make PDF files, use the programs of another system (dvips, dvipdfmx).
@@ -69,6 +71,7 @@ it shows its pages in viewers of the desktop.
   packages that common documents use: amsmath, amssymb, array, tabularx, longtable, multicol,
   verbatim, alltt, calc, ifthen, enumerate, theorem, fancyhdr, graphics, graphicx, color, url,
   latexsym, makeidx and others.
+- small2e.tex and sample2e.tex, the sample documents of LaTeX.
 - The metrics (TFM files) of Computer Modern, of the LaTeX symbol, line and circle fonts, of the
   AMS symbol fonts and of the Euler fonts.
 
@@ -104,6 +107,7 @@ Base and Fonts archives of Contrib/TeX), then the sources as plain text. The cha
 - TeX's own files are found in `share/tex/`, new files are made in the current directory, and file
   names may have 255 characters;
 - `TeX.Help`, and `TeX.TeX` chooses plain TeX also after `TeX.LaTeX`;
+- a document that is not there is named before TeX starts, without the fatal error and the trap;
 - two debug messages of the author no longer appear on the terminal;
 - hlistout sets its goto at the start of each pass, as the other loops of the port do: an old value
   made it read past the memory of TeX after the characters of a box.
