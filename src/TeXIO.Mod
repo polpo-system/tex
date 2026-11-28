@@ -3348,6 +3348,7 @@ BEGIN
 	WHILE p # 0 DO
 (* 21 :  *)
 		LOOP
+		goto := -1;  (* polpo: the characters below set no goto: an old 21 (a ligature, or what the stack held) made the loop go on with p = 0 *)
 		IF (p >= TG.himemmin) THEN
 			IF TG.curh # TG.dvih THEN
 				Debug("hlistout: (calling movement #1)");
