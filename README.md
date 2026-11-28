@@ -34,9 +34,32 @@ answer, so TeX goes on as in `\nonstopmode`; the messages are in `System.Log` an
 A fatal error, such as a missing file in nonstop mode, ends the run with TRAP 99 after the DVI file
 and the log are written.
 
-polpo has no DVI viewer yet: show or print the DVI files with the programs of another system
-(xdvi, dvipng, dvips, dvipdfmx).
+The package tex-desktop shows the DVI files in the desktop (see below). To print them, or to
+make PDF files, use the programs of another system (dvips, dvipdfmx).
 
+## The viewer
+
+```
+portia.Install tex-desktop
+```
+
+```
+TeXView.Open file      shows file.dvi in a viewer, the whole first page
+TeXView.Next, Prev     in the menu of the viewer: the next page, the page before
+TeXView.Reload         reads the file again, after TeX wrote it anew
+```
+
+A left click on the page sends the keys to the viewer: n and p go to the next page and the page
+before, + and - go closer and further, f shows the whole page again, the arrows (or h, j, k, l)
+move the page, Space goes further down and on to the next page, r reads the file again, q closes the
+viewer. With the middle button held, the page follows the mouse. `tools/TeXView.Tool` lists all the
+keys.
+
+The viewer draws the characters from their bitmaps at 600 dpi (PK files), which the package
+tex-fonts installs in `share/tex/pk/`; the screen shows them smaller, in shades of grey. It is
+Edward Muller's viewer of 1999 (`TeXView`, `TeXViewPK`, `TeXViewAdmin` of `DVI.Arc` in
+Contrib/TeX/WorkInProgress), which took over the whole screen for its 800 by 600 pixels; on polpo
+it shows its pages in viewers of the desktop.
 ## What is in it
 
 - `plain.fmt`: plain TeX 3.14159 with the hyphenation patterns of American English (babel 3.6h).
@@ -84,6 +107,17 @@ Base and Fonts archives of Contrib/TeX), then the sources as plain text. The cha
 - two debug messages of the author no longer appear on the terminal;
 - hlistout sets its goto at the start of each pass, as the other loops of the port do: an old value
   made it read past the memory of TeX after the characters of a box.
+
+The viewer came out of `DVI.Arc` the same way. Its changes:
+
+- the pages are drawn into pictures, which viewers of the desktop show; keys and the mouse as above;
+- the fonts are found in `share/tex/pk/` and `share/tex/`; a font without its PK file is left out
+  with a message, and one without its metrics no longer stops the viewer;
+- each font has room for 256 characters (the widths of one font went over those of the next), the
+  characters move by their widths in the metrics (they moved by the width of their bitmaps), and the
+  characters of set1 to set4 and put1 to put4, bitmaps stored without packing, and fonts used at
+  other sizes are drawn;
+- the log, which it wrote over the log of TeX, is gone; its errors go to Out.
 
 ## Tests
 
