@@ -1,15 +1,15 @@
 (* Edward Muller 19.04.1999 *)
 
-MODULE TeXView;
-IMPORT In, Out, Files, Texts, SYSTEM, Oberon, Display, 
-Viewers, Input, TPK := TeXViewPK, TVA := TeXViewAdmin;
+MODULE TeXView;	(* polpo: the pages are shown in viewers, see the end of the module *)
+IMPORT Out, Files, Texts, SYSTEM, Oberon, Display, Objects, Viewers, MenuViewers, TextFrames,
+Input, Pictures, TPK := TeXViewPK, TVA := TeXViewAdmin;
 
 CONST
 (* ---------------------- DVI stuff ---------------------------- *)
 
 	maxsize = 500000;		(* max size of DVI file *)
 	maxfont = 100;					(* max # of fonts per DVI file *)
-	maxwidth = 10000;			(* max # of diff. chars among all fonts *)
+	maxwidth = maxfont * 256;			(* max # of diff. chars among all fonts; polpo: 256 for each font *)
 	linelength = 79;					(* length of bracketed output lines *)
 	stacksize = 100;					(* max depth of stack *)
 	namesize = 1000;				(* total length of all font file names *)
@@ -29,6 +29,10 @@ CONST
 	
 	white = 0;	black = 15;
 
+	MinZoom = 2;	MaxZoom = 15;	(* polpo: 600 dpi pixels in a pixel of the screen, each way *)
+	Step = 48;	(* pixels the arrow keys scroll *)
+	Menu = "System.Close System.Copy System.Grow TeXView.Prev TeXView.Next TeXView.Reload ";
+
 
 (* ------------------------ PK stuff --------------------------- *)
 
@@ -39,6 +43,18 @@ CONST
 
 TYPE
 	StackArray = ARRAY stacksize OF LONGINT;	(* stack for h,v,w,x,y,z,hh,vv *)
+
+	(* polpo: a frame shows page page of the DVI file name, zoom pixels of 600 dpi in one of the screen each way;
+		the picture of the page has its lower left corner at X + ox, Y + oy *)
+	Frame* = POINTER TO FrameDesc;
+	FrameDesc* = RECORD (Display.FrameDesc)
+		name: ARRAY 128 OF CHAR;
+		page, zoom, ox, oy: LONGINT;
+		focus, fit: BOOLEAN;	(* keys go to the frame; the zoom follows the size of the frame *)
+		pict: Pictures.Picture;
+		pictPage, pictZoom: LONGINT;	(* what pict shows *)
+		titlePage, titleCount: LONGINT	(* what the menu says *)
+	END;
 
 
 VAR
@@ -66,6 +82,8 @@ VAR
 	fontBC,						(* beginning chars in font *)
 	fontEC,						(* ending chars in fonts *)
 	widthbase,					(* index into width table *)
+	fontmag : ARRAY maxfont + 1 OF LONGINT;	(* polpo: the size of the font against its PK file, in thousandths *)
+	fontpk : ARRAY maxfont OF TVA.PKCachePtr;	(* polpo: the PK file of the font, or NIL *)
 	width : ARRAY maxwidth OF LONGINT;		(* char widths  *)
 	names : ARRAY namesize OF CHAR;			(* all names *)
 
@@ -114,12 +132,8 @@ VAR
 	r : Files.Rider;					(* rider for TFM file *)
 	TFMFile : Files.File;			(* current TFM file *)
 
-	DVIname : ARRAY 40 OF CHAR;	(* current DVI filename *)
-	LogT : Texts.Text;
-	LogW : Texts.Writer;
-	LogFilename : ARRAY 50 OF CHAR;
-	LogF : Files.File;
-	loglen : LONGINT;
+	DVIname : ARRAY 128 OF CHAR;	(* current DVI filename *)
+	toOut : BOOLEAN;	(* polpo: the messages of error go to Out, the others nowhere *)
 
 
 (* ------------------------ PK stuff --------------------------- *)
@@ -161,18 +175,22 @@ VAR
 
 	found,								(* character found in PK file *)
 	draw : BOOLEAN;			(* draw the current character *)
-	CharBitmap : POINTER TO ARRAY 100000 OF SHORTINT;	(* bitmap of char *)
+	CharBitmap : POINTER TO ARRAY OF SHORTINT;	(* bitmap of char; polpo: as large as needed *)
 
-	prevj, prevx, prevy, H, W : LONGINT;
-	zoom, Xdelta, Ydelta : LONGINT;
 	curlinepos, fntpos, linerepcnt, rpos : LONGINT;
 	PKCharCounter : LONGINT;
 
 	alpha, beta : LONGINT;
-	
-	
-	beginofpage : ARRAY 1000 OF LONGINT;	(* beginning of pages *)
+
+
+	beginofpage : POINTER TO ARRAY OF LONGINT;	(* beginning of pages *)
 	pagenumber : LONGINT;	(* index into array beginofpage *)
+
+	(* polpo: the page being drawn into the picture pict: zoom pixels of the page in a pixel of pict each way,
+		the page pageW by pageH pixels, the DVI origin one inch from its upper left corner *)
+	pict : Pictures.Picture;
+	zoom, pageW, pageH, pictW, pictH : LONGINT;
+	loaded : ARRAY 128 OF CHAR;	(* the DVI file read *)
 
 
 (*--------------------------- Forward Declarations ------------------------------*)
@@ -363,8 +381,11 @@ BEGIN (* TranslatePK *)
 	IF dynf = 14 THEN	(* get raster representation one bit at a time *)
 		FOR i := 1 TO pkheight DO
 			FOR j := 1 TO pkwidth DO
-				IF GetBit() THEN
-				ELSE END (* IF *)
+				IF GetBit() THEN	(* polpo: the bits were read, not kept *)
+					IF draw THEN CharBitmap[fntpos] := black END
+				ELSIF draw THEN CharBitmap[fntpos] := white
+				END; (* IF *)
+				INC(fntpos)
 			END (* FOR *)
 		END (* FOR *)
 	ELSE	(* create normally packed raster *)
@@ -396,6 +417,7 @@ BEGIN (* UnpackPK *)
 		END (* IF *)
 	END; (* IF *)
 	INC(PKCharCounter);
+	IF (chr < 0) OR (chr > 255) THEN pkpos := endofpacket;	RETURN END;	(* polpo: only 256 characters a font *)
 	a := tfmwidth DIV 256;	b := a DIV 256;	c := b DIV 256;
 	b0 := c;	b1 := b - c;	b2 := a - b*256;	b3 := tfmwidth - a*256;
 	width[widthptr+chr] := (((((b3*z) DIV 400)+(b2*z)) DIV 400)+(b1*z)) DIV beta;
@@ -408,14 +430,15 @@ BEGIN (* UnpackPK *)
 	IF width[widthptr+chr] = 0 THEN
 		width[widthptr+chr] := invalidwidth;	pixelwidth[widthptr+chr] := 0
 	ELSE
-		pixelwidth[widthptr+chr] := pkwidth	(*PixelRound(width[widthptr+chr])*)
+		pixelwidth[widthptr+chr] := PixelRound(width[widthptr+chr])	(* polpo: was pkwidth, the width of the bitmap *)
 	END; (* IF *)
 	IF ch = chr THEN draw := TRUE;	found := TRUE
 	ELSE draw := FALSE END; (* IF *)
-	IF dy # 0 THEN
-	ELSE END; (* IF *)
-	TranslatePK();
-	IF endofpacket # pkpos THEN error(105) END (* IF *)
+	IF draw THEN
+		TranslatePK();
+		IF endofpacket # pkpos THEN error(105) END (* IF *)
+	ELSE pkpos := endofpacket	(* polpo: only the widths are needed *)
+	END (* IF *)
 END UnpackPK;
 
 
@@ -433,6 +456,8 @@ BEGIN (* ReadPK *)
 
 	SkipSpecials();
 	widthbase[nf] := widthptr;	PKCharCounter := 0;
+	FOR i := widthptr TO widthptr + 255 DO width[i] := invalidwidth;	pixelwidth[i] := 0 END;	(* polpo *)
+	fontBC[nf] := 0;	fontEC[nf] := 255;
 	alpha := 16;
 	WHILE z >= 40000000 DO
 		z := z DIV 2;	INC(alpha, alpha)
@@ -441,45 +466,42 @@ BEGIN (* ReadPK *)
 	WHILE flagbyte # pkpost DO
 		UnpackPK(-1, z);	SkipSpecials()
 	END; (* WHILE *)
-	INC(widthptr, PKCharCounter)
+	INC(widthptr, 256)	(* polpo: was PKCharCounter: the next font took the widths of characters beyond it *)
 END ReadPK;
+
+
+(* polpo: the file name in the current directory or on the search path of polpo, else in dir (a directory of the
+	root such as "share/tex/") *)
+PROCEDURE OldIn(dir, name : ARRAY OF CHAR) : Files.File;
+VAR F : Files.File;	path : ARRAY 192 OF CHAR;	i, j : LONGINT;
+BEGIN (* OldIn *)
+	F := Files.Old(name);
+	IF (F = NIL) & (name[0] # "/") THEN
+		i := 0;	WHILE dir[i] # 0X DO path[i] := dir[i];	INC(i) END;
+		j := 0;	WHILE (name[j] # 0X) & (i < LEN(path) - 1) DO path[i] := name[j];	INC(i);	INC(j) END;
+		path[i] := 0X;	F := Files.Old(path)
+	END; (* IF *)
+	RETURN F
+END OldIn;
 
 
 PROCEDURE OpenPKFile(name : ARRAY OF CHAR) : BOOLEAN;
 VAR
-	F : Files.File;	R : Files.Rider;	i : LONGINT;
+	F : Files.File;	R : Files.Rider;
 BEGIN (* OpenPKFile *)
-	F := Files.Old(name);
+	F := OldIn("share/tex/pk/", name);	(* polpo: where the package tex-fonts puts them *)
+	IF F = NIL THEN F := OldIn("share/tex/", name) END; (* IF *)
 	IF F = NIL THEN	(* PK file does not exist *)
-		error(107);	PKFilesize := -1;	PKptr := NIL;	RETURN FALSE
+		PKFilesize := -1;	PKptr := NIL;	RETURN FALSE
 	END; (* IF *)
 	PKFilesize := Files.Length(F);
 	PKptr := NIL;	NEW(PKptr, PKFilesize);
-	IF PKptr # NIL THEN
-		pkpos := 0;	Files.Set(R, F, pkpos);
-		FOR pkpos := 0 TO PKFilesize-1 DO
-			Files.Read(R, PKptr[pkpos])
-		END (* FOR *)
-	ELSE
-		Out.String("Error allocating memory for PK file");	Out.Ln;
-		RETURN FALSE
-	END; (* IF *)
-	Files.Close(F);	pkpos := 0;	RETURN TRUE
+	Files.Set(R, F, 0);	Files.ReadBytes(R, PKptr^, PKFilesize);
+	Files.ReleaseRead(F);	pkpos := 0;	RETURN TRUE
 END OpenPKFile;
 
 
 (* -----------------------DVI Procedures ----------------------*)
-
-
-PROCEDURE InitScreen();
-(* Initialize drawing screen *)
-BEGIN (* InitScreen *)
-	Oberon.OpenTrack(0, Display.Width);
-	Oberon.FadeCursor(Oberon.Mouse);
-	Display.ReplConst (black, 0, 0, 800, 600, Display.replace);
-	Display.ReplConst (white, 0, 0, 800, 600, Display.replace);
-	Oberon.OpenCursor(Oberon.Mouse)
-END InitScreen;
 
 
 PROCEDURE Initialize();
@@ -491,6 +513,7 @@ BEGIN (* Initialize *)
 	fontspace[invalidfont] := 0;
 	fontBC[invalidfont] := 1;
 	fontEC[invalidfont] := 0;
+	fontpk[invalidfont] := NIL;
 	maxpages := 1000000;
 	startvals := 0;
 	startthere[0] := FALSE;
@@ -501,80 +524,79 @@ BEGIN (* Initialize *)
 	started := FALSE;
 	resolution := 600;
 	newmag := 0;
-	InitScreen();
-	H := Display.Height;	W := Display.Width;
-	(* 640 x 480 *)
-	(*	zoom := 4;	Xdelta := 200;	Ydelta := 480;*)
-	(*	zoom := 10;	Xdelta := -150;	Ydelta := 420;*)
-	(*	zoom := 14;	Xdelta := -180;	Ydelta := 400;*)
-	(* 800 x 600 *)
-	(*zoom := 6;	Xdelta := -100;	Ydelta := 420;*)
-	(*zoom := 8;	Xdelta := -150;	Ydelta := 480;*)
-	zoom := 10;	Xdelta := -225;	Ydelta := 500;
-	prevx := 0;	prevy := 0;	pagenumber := 0;
-	TPK.Init();
+	pagenumber := 0;	pagecount := 0;	(* polpo: a file is read again by Reload *)
+	maxvsofar := 0;	maxhsofar := 0;	maxssofar := 0
 END Initialize;
 
 
 PROCEDURE CloseUp();
 (* tidies everything up nicely *)
-VAR textlen : LONGINT;
 BEGIN (* CloseUp *)
-	Texts.Append(LogT, LogW.buf);
-	Texts.Store(LogT, LogF, 0, textlen);
-	Files.Close(LogF);
-	dvifile := NIL;	tfmfile := NIL;	CharBitmap := NIL;	PKptr := NIL;	LogT := NIL;
-	Viewers.CloseTrack(0);	Oberon.Collect;
+	dvifile := NIL;	tfmfile := NIL;	CharBitmap := NIL;	PKptr := NIL;	loaded := ""
 END CloseUp;
 
 
 PROCEDURE Terminate();
 (* quit program *)
 BEGIN (* Terminate *)
-	CloseUp();	HALT(99)
+	CloseUp();	HALT(100)
 END Terminate;
+
+
+(* polpo: the messages of error go to Out; the log, which nobody read, is gone *)
+PROCEDURE LStr(s : ARRAY OF CHAR);
+BEGIN IF toOut THEN Out.String(s) END
+END LStr;
+
+PROCEDURE LInt(n : LONGINT);
+BEGIN IF toOut THEN Out.Int(n, 1) END
+END LInt;
+
+PROCEDURE LLn;
+BEGIN IF toOut THEN Out.Ln END
+END LLn;
 
 
 PROCEDURE Log(str1 : ARRAY OF CHAR);
 BEGIN (* Log *)
-	Texts.WriteString(LogW, str1);	Texts.WriteLn(LogW)
+	LStr(str1);	LLn
 END Log;
 
 
 PROCEDURE Log2(str1 : ARRAY OF CHAR; n1 : LONGINT);
 BEGIN (* Log2 *)
-	Texts.WriteString(LogW, str1);
-	Texts.WriteInt(LogW, n1, 1);	Texts.WriteLn(LogW)
+	LStr(str1);
+	LInt(n1);	LLn
 END Log2;
 
 
 PROCEDURE Log3(str1 : ARRAY OF CHAR; n1 : LONGINT; 
 								str2 : ARRAY OF CHAR);
 BEGIN (* Log3 *)
-	Texts.WriteString(LogW, str1);
-	Texts.WriteInt(LogW, n1, 1);
-	Texts.WriteString(LogW, str2);	Texts.WriteLn(LogW)
+	LStr(str1);
+	LInt(n1);
+	LStr(str2);	LLn
 END Log3;
 
 
 PROCEDURE Log4(str1 : ARRAY OF CHAR; n1 : LONGINT; 
 								str2 : ARRAY OF CHAR; n2 : LONGINT);
 BEGIN (* Log4 *)
-	Texts.WriteString(LogW, str1);
-	Texts.WriteInt(LogW, n1, 1);
-	Texts.WriteString(LogW, str2);
-	Texts.WriteInt(LogW, n2, 1);	Texts.WriteLn(LogW)
+	LStr(str1);
+	LInt(n1);
+	LStr(str2);
+	LInt(n2);	LLn
 END Log4;
 
 
 PROCEDURE Log5(str1 : ARRAY OF CHAR; n1 : LONGINT; 
 						str2 : ARRAY OF CHAR; n2 : REAL; str3 : ARRAY OF CHAR);
 BEGIN (* Log5 *)
-	Texts.WriteString(LogW, str1);
-	Texts.WriteInt(LogW, n1, 1);
-	Texts.WriteString(LogW, str2);
-	Texts.WriteRealFix(LogW, n2, 15, 10, 0);
-	Texts.WriteString(LogW, str3);	Texts.WriteLn(LogW)
+	LStr(str1);
+	LInt(n1);
+	LStr(str2);
+	LInt(ENTIER(n2));
+	LStr(str3);	LLn
 END Log5;
 
 
@@ -594,76 +616,35 @@ BEGIN (* BadDVI *)
 END BadDVI;
 
 
-PROCEDURE ReadFile(F : Files.File) : BOOLEAN;
-(* Reads DVI file into memory *)
+PROCEDURE OpenDVIFile(name : ARRAY OF CHAR) : BOOLEAN;
+(* open a new DVI file for viewing; polpo: the name as parameter, FALSE with a message for a file that is not a
+	finished DVI file (TeX writes the postamble and its 223s last) *)
 VAR
-	R : Files.Rider;
-BEGIN (* ReadFile *)
-	size := Files.Length(F);	dvifile := NIL;	NEW(dvifile, size);
-	IF dvifile # NIL THEN
-		Files.Set(R, F, 0);	Files.ReadBytes(R, dvifile^, size)
-	ELSE
-		Out.String("Error allocating memory for DVI file");	Out.Ln;
-		RETURN FALSE
-	END; (* IF *)
-	Files.Close(F);	pos := 0;	RETURN TRUE
-END ReadFile;
-
-
-PROCEDURE OpenDVIFile() : BOOLEAN;
-(* open a new DVI file for viewing *)
-VAR
-	F : Files.File;
+	F : Files.File;	R : Files.Rider;
 BEGIN (* OpenDVIFile *)
-	In.Open;
-	In.Name(DVIname);
-	IF ~In.Done THEN
-		Out.String("Error reading DVI filename.");	Out.Ln;
-		Out.String("Correct use:  DVI.View <dvifilename.dvi>");	Out.Ln;
-		RETURN FALSE
-	ELSE
-		F := Files.Old(DVIname);
-		IF F = NIL THEN 
-			Out.String("Error opening DVI file.");	Out.Ln;	RETURN FALSE
+	COPY(name, DVIname);	dvifile := NIL;	size := 0;
+	F := Files.Old(name);
+	IF F # NIL THEN
+		size := Files.Length(F);
+		IF size >= 53 THEN
+			NEW(dvifile, size);	Files.Set(R, F, 0);	Files.ReadBytes(R, dvifile^, size)
 		END; (* IF *)
-		IF ~ReadFile(F) THEN
-			Out.String("Error occurred while reading DVI file.");	Out.Ln;	RETURN FALSE
-		END; (* IF *)
-		RETURN TRUE
-	END (* IF *)
-END OpenDVIFile;
-
-
-PROCEDURE OpenLogFile() : BOOLEAN;
-(* open log file for current DVI file *)
-VAR i : LONGINT;
-BEGIN (* OpenLogFile *)
-	i := 0;
-	WHILE DVIname[i] # "." DO
-		LogFilename[i] := DVIname[i];	INC(i)
-	END; (* WHILE *)
-	LogFilename[i] := "."; LogFilename[i+1] := "l"; LogFilename[i+2] := "o";
-	LogFilename[i+3] := "g"; LogFilename[i+4] := 0X;
-	NEW(LogT);
-	LogF := Files.New(LogFilename);
-	IF LogF = NIL THEN
-		Out.String("Error opening log file!");	Out.Ln;	RETURN FALSE
+		Files.ReleaseRead(F)
 	END; (* IF *)
-	Files.Register(LogF);
-	Texts.Open(LogT,  "");
-	Texts.OpenWriter(LogW);
-	Texts.SetOffset(LogW, 0);
-	Texts.WriteString(LogW, "DVI Viewer ver 0.1  -  ");
-	Texts.WriteString(LogW, LogFilename);	Texts.WriteLn(LogW);
-	Texts.WriteString(LogW, "Log file for ");
-	Texts.WriteString(LogW, DVIname);	Texts.WriteLn(LogW);	Texts.WriteLn(LogW);
+	pos := 0;
+	IF F = NIL THEN Out.String("TeXView: ");	Out.String(name);	Out.String(" not found");	Out.Ln;	RETURN FALSE
+	ELSIF (dvifile = NIL) OR (ORD(dvifile[0]) # pre) OR (ORD(dvifile[1]) # idbyte) OR (ORD(dvifile[size-1]) # 223) THEN
+		Out.String("TeXView: ");	Out.String(name);	Out.String(" is not a finished DVI file");	Out.Ln;
+		dvifile := NIL;	RETURN FALSE
+	END; (* IF *)
 	RETURN TRUE
-END OpenLogFile;
+END OpenDVIFile;
 
 
 PROCEDURE error(n : INTEGER);
 (* output errormessages and take necessary actions *)
 BEGIN (* error *)
+	toOut := TRUE;	Out.String("TeXView: ");
 	CASE n OF
 			0 : BadDVI("FirstByte isn't start of preamble!", -1, "#", -1)
 		|  1 :	Log3("identificaion in byte 1 should be ", idbyte, "!")
@@ -740,7 +721,8 @@ BEGIN (* error *)
 		|106: Out.String("Bad PK file: More bits than required!")
 		
 		|107: Out.String("PK File Missing!  ");	Out.String(PKFilename);	Out.Ln
-	END (* CASE *)
+	END; (* CASE *)
+	toOut := FALSE
 END error;
 
 
@@ -818,23 +800,24 @@ END FirstPar;
 
 
 PROCEDURE PrintFont(f : LONGINT);
+VAR s : ARRAY 2 OF CHAR;
 BEGIN (* PrintFont *)
 	IF f = invalidfont THEN Log("Undefined font!")
 	ELSE
 		FOR k := fontname[f] TO fontname[f+1] - 1 DO
-			Texts.Write(LogW, names[k])
+			s[0] := names[k];	s[1] := 0X;	LStr(s)
 		END (* FOR *)
 	END; (* IF *)
-	Texts.WriteLn(LogW)
+	LLn
 END PrintFont;
 
 
 PROCEDURE OpenTFMFile();
 (* opens and intializes the current TFM file *)
 BEGIN (* OpenTFMFile *)
-	tpos := 0;	TFMFile := NIL;
-	TFMFile := Files.Old(curname);
-	IF TFMFile = NIL THEN error(33); Terminate() END; (* IF *)
+	tpos := 0;	tfmsize := 0;
+	TFMFile := OldIn("share/tex/", curname);	(* polpo: where TeX finds them too; tfmsize 0 without one *)
+	IF TFMFile = NIL THEN RETURN END; (* IF *)
 	tfmsize := Files.Length(TFMFile);
 	Files.Set(r, TFMFile, tpos);
 END OpenTFMFile;
@@ -960,19 +943,17 @@ BEGIN (* DefineFont *)
 		PKFilename[r+4] := "p";	PKFilename[r+5] := "k";
 		PKFilename[r+6] := 0X;
 		
-		done := OpenPKFile(PKFilename);
-		IF done THEN	(* insert pkfile in cache and get pk info *)
-			IF TPK.Insert(PKFilename, PKFilesize, SYSTEM.VAL(LONGINT, PKptr)) THEN
-				(* get pk info from file *)
-				ReadPK(q);	PKptr := NIL;
-				fontspace[nf] := q DIV 6;
-				d := ENTIER((100.0 * conv * q)/(trueconv * d) + 0.5);
-				INC(nf)
-			ELSE	Out.String("Error inserting PK file");	Out.Ln;	done := FALSE
-			END (* IF *)
+		IF TPK.Find(PKFilename) THEN	(* polpo: from the cache, read for an earlier file *)
+			PKptr := TPK.GetFont(PKFilename);	done := TRUE
+		ELSE
+			done := OpenPKFile(PKFilename) & TPK.Insert(PKFilename, PKFilesize, SYSTEM.VAL(LONGINT, PKptr))
+		END; (* IF *)
+		IF done THEN	(* get pk info from file *)
+			pkpos := 0;	ReadPK(q);	fontpk[nf] := PKptr;	fontmag[nf] := m;	PKptr := NIL;
+			fontspace[nf] := q DIV 6;
+			INC(nf)
 		END; (* IF *)
 		IF ~done THEN	(* error with PK file => get TFM file *)
-			Out.String("PKfile not inserted into cache get TFM info...");	Out.Ln;
 
 			(* load new TFM font *)
 			r := 0;
@@ -986,7 +967,8 @@ BEGIN (* DefineFont *)
 			curname[r+3] := "m";	curname[r+4] := 0X;
 	
 			OpenTFMFile();
-			IF tpos = tfmsize THEN error(24)
+			IF tpos = tfmsize THEN
+				Out.String("TeXView: neither ");	Out.String(PKFilename);	Out.String(" nor ");	Out.String(curname);	Out.Ln
 			ELSE
 				IF (q <= 0) OR (q >= 1000000000) THEN error(25)
 				ELSE IF (d <= 0) OR (d >= 1000000000) THEN error(26)
@@ -997,7 +979,8 @@ BEGIN (* DefineFont *)
 							Log3("---loaded at size ", q, " DVI units");
 							d := ENTIER((100.0 * conv * q)/(trueconv * d) + 0.5);
 							IF d # 100 THEN Log3(" (this font is magnified ", d, "%)") END; (* IF *)
-							INC(nf)
+							Out.String("TeXView: no ");	Out.String(PKFilename);	Out.String(", its characters are left out");	Out.Ln;
+							fontpk[nf] := NIL;	INC(nf)
 							END (* IF *)
 						END (* IF *)
 				END (* IF *)
@@ -1144,7 +1127,7 @@ END StartMatch;
 PROCEDURE MovBOP();
 (* count pages, and move to starting page *)
 BEGIN (* MovBOP *)
-	Out.String("total number of pages=");	Out.Int(totalpages, 1);	Out.Ln;
+	NEW(beginofpage, totalpages + 1);	(* polpo: as many as there are *)
 	q := postloc;	p := firstbackpointer;	startloc := -1;
 	IF p < 0 THEN inpostamble := TRUE
 	ELSE
@@ -1277,13 +1260,12 @@ BEGIN (* SpecialCases *)
 			PKFilename[r+2] := "0";	PKFilename[r+3] := "0";
 			PKFilename[r+4] := "p";	PKFilename[r+5] := "k";
 			PKFilename[r+6] := 0X;
-			PKptr := TPK.GetFont(PKFilename)
+			PKptr := fontpk[currentF]	(* polpo: NIL for a font without its PK file *)
 		END; (* IF *)
 		choice := 3
 	END; (* IF *)
 
-	Log("current font is ");	PrintFont(currentF);
-	RETURN pure
+	RETURN pure	(* polpo: without the log line "current font is" after each command *)
 END SpecialCases;
 
 
@@ -1298,33 +1280,49 @@ END RulePixels;
 
 
 (* ---------------------------------------------------------- *)
+(* polpo: the page is drawn into pict; each byte of it first counts the pixels of the page that are black
+	in its zoom by zoom square, Grey makes the counts colours *)
+PROCEDURE AddSpan(y, x0, x1 : LONGINT);
+(* the pixels x0 <= x < x1 of row y of the page (0 at the top) are black *)
+VAR a, cx, nx, c : LONGINT;	ch : CHAR;
+BEGIN (* AddSpan *)
+	IF (y >= 0) & (y < pageH) THEN
+		IF x0 < 0 THEN x0 := 0 END; (* IF *)
+		IF x1 > pageW THEN x1 := pageW END; (* IF *)
+		IF x0 < x1 THEN
+			cx := x0 DIV zoom;	a := pict.address + (pictH - 1 - y DIV zoom) * pictW;
+			WHILE x0 < x1 DO
+				nx := (cx + 1) * zoom;
+				IF nx > x1 THEN nx := x1 END; (* IF *)
+				SYSTEM.GET(a + cx, ch);	c := ORD(ch) + nx - x0;
+				IF c > 255 THEN c := 255 END; (* IF *)
+				SYSTEM.PUT(a + cx, CHR(c));
+				x0 := nx;	INC(cx)
+			END (* WHILE *)
+		END (* IF *)
+	END (* IF *)
+END AddSpan;
 
 
 PROCEDURE Draw();
-(* draw the character bitmap *)
-VAR	j, s, i : LONGINT;
-	pattern : LONGINT;
+(* draw the character bitmap; polpo: at hh, vv into the page, scaled by the size of the font against its PK file *)
+VAR	r, c, c0, s, m, gx, gy, x0, x1, y0, y1, yy : LONGINT;
 BEGIN (* Draw *)
-	(*Out.String("pkwidth=");	Out.Int(pkwidth,1);	Out.Ln;
-	Out.String("pkheight=");	Out.Int(pkheight, 1);	Out.Ln;
-	Out.String("xoff=");	Out.Int(xoff,1);	Out.Ln;
-	Out.String("yoff=");	Out.Int(yoff, 1);	Out.Ln;*)
-
-	s := pkwidth * pkheight - 1;
-	i := H - vv - (pkheight -1 - yoff);
-	prevj := hh + (pkwidth -1 - xoff);	prevx := -10;	prevy := -10;
-	WHILE i < H - vv + yoff DO
-		FOR j := prevj TO prevj - (pkwidth - 1) BY -1 DO
-			IF CharBitmap[s] = black THEN
-				IF (j DIV zoom - Xdelta # prevx) OR (i DIV zoom + Ydelta # prevy) THEN
-					prevx := j DIV zoom - Xdelta;	prevy := i DIV zoom + Ydelta;
-					Display.Dot(CharBitmap[s], SHORT(prevx), SHORT(prevy), 0)
-				END (* IF *)
-			END; (* IF *)
-			DEC(s)
-		END; (* FOR *)
-		INC(i)
-	END (* WHILE *)
+	m := fontmag[currentF];	gx := hh + resolution;	gy := vv + resolution;	s := 0;
+	FOR r := 0 TO pkheight - 1 DO
+		y0 := gy + (r - yoff) * m DIV 1000;	y1 := gy + (r + 1 - yoff) * m DIV 1000;
+		c := 0;
+		WHILE c < pkwidth DO
+			IF CharBitmap[s + c] = black THEN
+				c0 := c;
+				WHILE (c < pkwidth) & (CharBitmap[s + c] = black) DO INC(c) END; (* WHILE *)
+				x0 := gx + (c0 - xoff) * m DIV 1000;	x1 := gx + (c - xoff) * m DIV 1000;
+				FOR yy := y0 TO y1 - 1 DO AddSpan(yy, x0, x1) END (* FOR *)
+			ELSE INC(c)
+			END (* IF *)
+		END; (* WHILE *)
+		INC(s, pkwidth)
+	END (* FOR *)
 END Draw;
 
 
@@ -1337,7 +1335,7 @@ BEGIN (* DrawChar *)
 	FOR i := 1 TO j DO tmp := PKByte() END; (* FOR *)
 	INC(pkpos, 16);
 	SkipSpecials();
-	found := FALSE;	CharBitmap := NIL;	NEW(CharBitmap);
+	found := FALSE;
 	curlinepos := 0;	fntpos := 0;	linerepcnt := 0;	rpos := 0;
 	WHILE (flagbyte # pkpost) & (~found) DO
 		dynf := flagbyte DIV 16;
@@ -1351,6 +1349,9 @@ BEGIN (* DrawChar *)
 		END; (* IF *)
 		IF ch = chr THEN
 			draw := TRUE;	found := TRUE;
+			IF (CharBitmap = NIL) OR (LEN(CharBitmap^) < pkwidth * pkheight) THEN	(* polpo: was 100000 pixels *)
+				NEW(CharBitmap, pkwidth * pkheight + 1)
+			END; (* IF *)
 			TranslatePK();
 			IF endofpacket # pkpos THEN error(105) END (* IF *)
 		ELSE
@@ -1358,292 +1359,25 @@ BEGIN (* DrawChar *)
 			SkipSpecials()
 		END; (* IF *)
 	END; (* WHILE *)
-	Draw();	CharBitmap := NIL;
+	IF found THEN Draw() END (* IF *)
 END DrawChar;
 
 
 PROCEDURE DrawRule(a, b : LONGINT);
-(* typeset a solid black rectangle of height a and width b *)
-VAR rulex, ruley, rulew, ruleh : LONGINT;
-	j, s, i : LONGINT;
+(* typeset a solid black rectangle of height a and width b; polpo: its lower left corner at hh, vv *)
+VAR y : LONGINT;
 BEGIN (* DrawRule *)
-	(*Out.String("-------------------------------------");	Out.Ln;
-	Out.String("DrawRule");	Out.Ln;
-	Out.String("hh="); Out.Int(hh, 1); Out.String("   vv="); Out.Int(vv, 1);
-	Out.String("   a="); Out.Int(a, 1); Out.String("   b="); Out.Int(b, 1); Out.Ln;*)
-	IF (a <= 0) OR (b <= 0) THEN RETURN END; (* IF *)
-	rulex := (hh (*- b*) - xoff) DIV zoom - Xdelta;
-	ruley := (H - vv + yoff) DIV zoom + Ydelta;
-	rulew := ENTIER((b/zoom) + 0.5);
-	ruleh := ENTIER((a/zoom) + 0.5);
-	IF (a > 0) & (ruleh = 0) THEN ruleh := 1 END; (* IF *)
-	(*Out.String("rulex="); Out.Int(rulex, 1); Out.String("   ruley="); Out.Int(ruley, 1);
-	Out.String("   ruleh="); Out.Int(ruleh, 1); Out.String("   rulew="); Out.Int(rulew, 1); Out.Ln;*)
-	Display.ReplConst(black, SHORT(rulex), SHORT(ruley), SHORT(rulew), SHORT(ruleh), Display.replace)
+	IF (a > 0) & (b > 0) THEN
+		FOR y := vv - a + 1 TO vv DO AddSpan(y + resolution, hh + resolution, hh + resolution + b) END (* FOR *)
+	END (* IF *)
 END DrawRule;
 
 
-PROCEDURE DrawBlock(o : LONGINT);
-(* draw a block that represents the missing character *)
-BEGIN (* DrawBlock *)
-END DrawBlock;
-
-
 PROCEDURE GetFontChar(o : LONGINT);
-(* find the correct font in cache, and call drawing procedures *)
+(* polpo: a character of a font without its PK file is left out *)
 BEGIN (* GetFontChar *)
-	IF TPK.Find(PKFilename) THEN	(* found pk file in cache *)
-		DrawChar(o)
-	ELSE	(* pk file NOT in cache *)
-		IF OpenPKFile(PKFilename) THEN (* insert new file in cache *)
-			IF TPK.Insert(PKFilename, PKFilesize, SYSTEM.VAL(LONGINT, PKptr)) THEN
-				ReadPK(fontscaledsize[currentF]);
-				DrawChar(o)
-			ELSE	(* could not insert pk file into cache; draw tfm block *)
-				DrawBlock(o)
-			END
-		ELSE	(* pk file not found; draw tfm block *)
-			DrawBlock(o)
-		END (* IF *)
-	END (* IF *)
+	IF (currentF # invalidfont) & (PKptr # NIL) THEN DrawChar(o) END (* IF *)
 END GetFontChar;
-
-
-PROCEDURE MovePos(n : LONGINT);
-BEGIN (* MovePos *)
-	pos := n
-END MovePos;
-
-
-PROCEDURE Move(dX, dY : LONGINT);
-BEGIN (* Move *)
-	IF dX # 0 THEN INC(Xdelta, dX) END; (* IF *)
-	IF dY # 0 THEN INC(Ydelta, dY) END (* IF *)
-END Move;
-
-
-PROCEDURE FlushPage;
-BEGIN (* FlushPage *)
-	Display.ReplConst(white, 0, 0, 800, 600, Display.replace)
-END FlushPage;
-
-
-PROCEDURE ZoomIn;
-(* Zoom in on the dvi image.  Current implementation only caters for 800x600 resolution.
-	If you want to use a different resolution, just add the neccessary code here *)
-BEGIN (* ZoomIn *)
-	DEC(zoom, 2);
-	IF W = 800 THEN	(* 800 x 600 resolution *)
-		IF zoom = 2 THEN	DEC(Ydelta, 150)
-		ELSIF zoom = 4 THEN	INC(Xdelta, 50);	DEC(Ydelta, 20)
-		ELSIF zoom = 6 THEN	INC(Xdelta, 85);	DEC(Ydelta, 20)
-		ELSIF zoom = 8 THEN	INC(Xdelta, 50);	DEC(Ydelta, 20)
-		END (* IF *)
-	END (* IF *)
-END ZoomIn;
-
-
-PROCEDURE ZoomOut;
-(* Zoom out of the dvi image.  Current implementation only caters for 800x600 resolution.
-	If you want to use a different resolution, just add the neccessary code here *)
-BEGIN (* ZoomOut *)
-	INC(zoom, 2);
-	IF W = 800 THEN	(* 800 x 600 resolution *)
-		IF zoom = 2 THEN	INC(Ydelta, 150)
-		ELSIF zoom = 4 THEN	DEC(Xdelta, 50);	INC(Ydelta, 20)
-		ELSIF zoom = 6 THEN	DEC(Xdelta, 85);	INC(Ydelta, 20)
-		ELSIF zoom = 8 THEN	DEC(Xdelta, 50);	INC(Ydelta, 20)
-		ELSIF zoom = 10 THEN	DEC(Xdelta, 50);	INC(Ydelta, 20)
-		END (* IF *)
-	END (* IF *)
-END ZoomOut;
-
-
-PROCEDURE MoveLeft () : BOOLEAN;
-(* Move the dvi image left.  Current implementation only caters for 800x600 resolution.
-	If you want to use a different resolution, just add the neccessary code here *)
-BEGIN (* MoveLeft *)
-	IF W = 800 THEN	(* 800 x 600 resolution *)
-		IF zoom = 2 THEN
-			IF Xdelta < 960 THEN
-				Move(400, 0); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 4 THEN 
-			IF Xdelta < 160 THEN
-				Move(150, 0); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 6 THEN
-			RETURN FALSE
-		ELSIF zoom = 8 THEN
-			IF Xdelta < -75 THEN
-				Display.CopyBlock(100, 0, SHORT(W)-100, SHORT(H), 0, 0, Display.replace);
-				Display.ReplConst(white, SHORT(W)-100, 0, 100, SHORT(H), Display.replace);
-				Move(100, 0); RETURN FALSE
-			END (* IF *)
-		ELSIF zoom = 10 THEN
-		END; (* IF *)
-	END; (* IF *)
-	RETURN FALSE
-END MoveLeft;
-
-
-PROCEDURE MoveRight () : BOOLEAN;
-(* Move the dvi image right.  Current implementation only caters for 800x600 resolution.
-	If you want to use a different resolution, just add the neccessary code here *)
-BEGIN (* MoveRight *)
-	IF W = 800 THEN	(* 800 x 600 resolution *)
-		IF zoom = 2 THEN
-			IF Xdelta > -40 THEN
-				Move(-400, 0); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 4 THEN 
-			IF Xdelta > -40 THEN
-				Move(-150, 0); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 6 THEN
-			RETURN FALSE
-		ELSIF zoom = 8 THEN
-			IF Xdelta > -176 THEN
-				Display.CopyBlock(0, 0, SHORT(W)-100, SHORT(H), 100, 0, Display.replace);
-				Display.ReplConst(white, 0, 0, 100, SHORT(H), Display.replace);
-				Move(-100, 0); RETURN FALSE
-			END (* IF *)
-		ELSIF zoom = 10 THEN
-		END; (* IF *)
-	END; (* IF *)
-	RETURN FALSE
-END MoveRight;
-
-
-PROCEDURE MoveUp () : BOOLEAN;
-(* Move the dvi image up.  Current implementation only caters for 800x600 resolution.
-	If you want to use a different resolution, just add the neccessary code here *)
-BEGIN (* MoveUp *)
-	IF W = 800 THEN	(* 800 x 600 resolution *)
-		IF zoom = 2 THEN
-			IF Ydelta > 290 THEN
-				Move(0, -400); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 4 THEN 
-			IF Ydelta > 440 THEN
-				Move(0, -400); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 6 THEN
-			IF Ydelta > 460 THEN
-				Move(0, -200); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 8 THEN
-			IF Ydelta > 480 THEN
-				Move(0, -100); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 10 THEN	(* do nothing *)
-		END (* IF *)
-	END; (* IF *)
-	RETURN FALSE
-END MoveUp;
-
-
-PROCEDURE MoveDown () : BOOLEAN;
-(* Move the dvi image down.  Current implementation only caters for 800x600 resolution.
-	If you want to use a different resolution, just add the neccessary code here *)
-BEGIN (* MoveDown *)
-	IF W = 800 THEN	(* 800 x 600 resolution *)
-		IF zoom = 2 THEN
-			IF Ydelta <= 2290 THEN
-				Move(0, 400); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 4 THEN 
-			IF Ydelta <= 1240 THEN
-				Move(0, 400); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 6 THEN
-			IF Ydelta <= 780 THEN
-				Move(0, 200); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 8 THEN
-			IF Ydelta <= 580 THEN
-				Move(0, 100); RETURN TRUE
-			END (* IF *)
-		ELSIF zoom = 10 THEN	(* do nothing *)
-		END (* IF *)
-	END; (* IF *)
-	RETURN FALSE
-END MoveDown;
-
-
-PROCEDURE ReadInput(VAR ch : CHAR; VAR newpage : BOOLEAN);
-VAR redraw : BOOLEAN;
-BEGIN (* ReadInput *)
-	LOOP
-		redraw := FALSE;
-		WHILE Input.Available() # 0 DO Input.Read(ch) END; (* WHILE *)
-		WHILE Input.Available() = 0 DO (* NOTHING *) END; (* WHILE *)
-		Input.Read(ch);
-		CASE ch OF
-			"q", "Q" : EXIT	(* quit *)
-			| "+" : newpage := FALSE;
-						IF zoom > 2 THEN
-							ZoomIn;	MovePos(beginofpage[pagenumber]);
-							FlushPage;	EXIT	(* zoom in *)
-						END (* IF *)
-			| "-" : newpage := FALSE;
-						IF zoom < 10 THEN
-							ZoomOut;	MovePos(beginofpage[pagenumber]);
-							FlushPage;	EXIT	(* zoom out *)
-						END (* IF *)
-			| "p" : newpage := FALSE;
-						IF pagenumber > 0 THEN
-							newpage := TRUE;	MovePos(beginofpage[pagenumber-1]);
-							DEC(pagenumber);
-							FlushPage;	EXIT	(* Prev Page *)
-						END (* IF *)
-			| "n" : newpage := FALSE;
-						IF pagenumber < totalpages-1 THEN
-							INC(pagenumber);	newpage := TRUE;	FlushPage;	EXIT	(* Next Page *)
-						END (* IF *)
-			| "P" : newpage := FALSE;
-						IF pagenumber > 4 THEN
-							newpage := TRUE;
-							MovePos(beginofpage[pagenumber-5]);	DEC(pagenumber, 5);
-							FlushPage;	EXIT	(* jump back 5 pages *)
-						ELSIF pagenumber <= 4 THEN
-							newpage := TRUE;	MovePos(beginofpage[0]);	pagenumber := 0;
-							FlushPage;	EXIT	(* jump to starting page *)
-						END (* IF *)
-			| "N" : newpage := FALSE;
-						IF pagenumber < totalpages-5 THEN
-							newpage := TRUE;	MovePos(beginofpage[pagenumber+5]);	INC(pagenumber, 5);
-							FlushPage;	EXIT	(* Forward 5 Pages *)
-						END (* IF *)
-			| "f" : newpage := FALSE;
-						IF zoom < 10 THEN
-							Xdelta := -225;	Ydelta := 500;	zoom := 10;
-							FlushPage;	MovePos(beginofpage[pagenumber]);	EXIT	(* Full page *)
-						END (* IF *)
-			| "l" : newpage := FALSE;
-						redraw := MoveLeft();
-						IF redraw THEN
-							FlushPage;	MovePos(beginofpage[pagenumber]);	EXIT	(* Scroll Left *)
-						END (* IF *)
-			| "h" : newpage := FALSE;
-						redraw := MoveRight();
-						IF redraw THEN
-							FlushPage;	MovePos(beginofpage[pagenumber]);	EXIT	(* Scroll Right *)
-						END (* IF *)
-			| "j" : newpage := FALSE;
-						redraw := MoveDown();
-						IF redraw THEN
-							FlushPage;	MovePos(beginofpage[pagenumber]);	EXIT	(* Scroll Up *)
-						END (* IF *)
-			| "k" : newpage := FALSE;
-						redraw := MoveUp();
-						IF redraw THEN
-							FlushPage;	MovePos(beginofpage[pagenumber]);	EXIT	(* Scroll Up *)
-						END (* IF *)
-		ELSE
-		END (* CASE *)
-	END (* LOOP *)
-END ReadInput;
 
 
 (* ---------------------------------------------------------- *)
@@ -1659,8 +1393,7 @@ BEGIN (* DoPage *)
 		IF pos = size THEN error(40) END; (* IF*)
 		(* start translation of command o *)
 		IF o < 128 THEN
-			GetFontChar(o);
-			option := 1;
+			option := 1;	(* polpo: the character is drawn below, as those of set1 and put1 *)
 		ELSE
 			CASE o OF
 				set1..131 : option := 1
@@ -1699,10 +1432,13 @@ BEGIN (* DoPage *)
 			IF p < 0 THEN p := 255 - (( -1 - p) MOD 256)
 			ELSE IF p >= 256 THEN p := p MOD 256 END (* IF *)
 			END; (* IF *)
-			q := width[widthbase[currentF] + p];
+			IF (p < fontBC[currentF]) OR (p > fontEC[currentF]) THEN q := invalidwidth	(* polpo: as in DVItype *)
+			ELSE q := width[widthbase[currentF] + p]
+			END; (* IF *)
 			IF q = invalidwidth THEN
 				Log3("character ", p, " invalid in font ");	PrintFont(currentF);
 				IF currentF # invalidfont THEN Log("!") END (* IF *)
+			ELSE GetFontChar(p)
 			END; (* IF *)
 			IF o >= put1 THEN option := 5 END; (* IF *)
 			IF option # 5 THEN
@@ -1764,30 +1500,6 @@ BEGIN (* DoPage *)
 		IF option = 5 THEN END (* IF *)
 	END (* LOOP *)
 END DoPage;
-
-
-PROCEDURE Translate();
-(* translate up to maxpages pages *)
-VAR ch : CHAR; newpage : BOOLEAN;
-BEGIN (* Translate *)
-	newpage := TRUE;
-	WHILE maxpages > 0 DO
-		DEC(maxpages);
-		IF newpage THEN
-			Log3("#", pos-45, " beginning of page ");
-			FOR k := 0 TO startvals DO
-				Log2("#", count[k]);
-				IF k < startvals THEN Log(".")
-				ELSE Log(" ") END; (* IF *)
-			END; (* FOR *)
-		END; (* IF *)
-		IF ~DoPage() THEN error(43) END; (* IF *)
-		ScanBOP();
-		ReadInput(ch, newpage);
-		IF CAP(ch) = "Q" THEN RETURN END; (* IF *)
-		(*IF inpostamble THEN RETURN END (* IF *)*)
-	END (* WHILE *)
-END Translate;
 
 
 (* --------------------------------------------------------*)
@@ -1876,31 +1588,349 @@ BEGIN (* ReadTFMWord *)
 END ReadTFMWord;
 
 
-PROCEDURE ShowFile();
-BEGIN (* ShowFile *)
-	FOR pos := 0 TO size-1 DO
-		Out.Char(dvifile[pos])
-	END (* WHILE *)
-END ShowFile;
+(* ------------------ polpo: pages in viewers ------------------ *)
 
 
-PROCEDURE View*;
-BEGIN (* View *)
-	IF ~OpenDVIFile() THEN RETURN END; (* IF *)
-	IF ~OpenLogFile() THEN RETURN END; (* IF *)
+PROCEDURE Load(name : ARRAY OF CHAR) : BOOLEAN;
+(* read the DVI file name, its fonts and where its pages begin *)
+BEGIN (* Load *)
+	loaded := "";
+	IF ~OpenDVIFile(name) THEN RETURN FALSE END; (* IF *)
 	Initialize;
 	ProcessPreamble;	FindPostamble;
 	inpostamble := TRUE;	ReadPostamble();	inpostamble := FALSE;
+	(* the paper: the widest and the tallest page with an inch around, at least US letter *)
+	pageW := PixelRound(maxh) + 2 * resolution;	pageH := PixelRound(maxv) + 2 * resolution;
+	IF pageW < resolution * 17 DIV 2 THEN pageW := resolution * 17 DIV 2 END; (* IF *)
+	IF pageH < resolution * 11 THEN pageH := resolution * 11 END; (* IF *)
 	MovBOP();
-	SkipPages(FALSE);	pagenumber := 0;
-	IF ~inpostamble THEN Translate() END; (* IF *)
-	(*IF ~inpostamble THEN SkipPages(TRUE) END; (* IF *)
-	IF SignedQuad() # oldbackpointer THEN error(61) END; (* IF *)
-	ReadPostamble();*)
-	Out.String("Done...");	Out.Ln;
-	CloseUp()
+	COPY(name, loaded);	RETURN TRUE
+END Load;
+
+
+PROCEDURE Greys(VAR col : ARRAY OF CHAR);
+(* col[n]: the colour of a pixel of the picture with n of its zoom * zoom pixels black, the nearest grey of the
+	palette *)
+VAR i, n, v, d, bd, best, ng, all : LONGINT;	r, g, b : INTEGER;	gi, gv : ARRAY 256 OF INTEGER;
+BEGIN (* Greys *)
+	ng := 0;
+	FOR i := 0 TO 255 DO
+		Display.GetColor(i, r, g, b);
+		IF (r = g) & (g = b) THEN gi[ng] := SHORT(i);	gv[ng] := r;	INC(ng) END (* IF *)
+	END; (* FOR *)
+	all := zoom * zoom;
+	FOR n := 0 TO 255 DO
+		IF n >= all THEN v := 0 ELSE v := 255 - 255 * n DIV all END; (* IF *)
+		best := white;	bd := MAX(LONGINT);
+		FOR i := 0 TO ng - 1 DO
+			d := ABS(gv[i] - v);
+			IF d < bd THEN bd := d;	best := gi[i] END (* IF *)
+		END; (* FOR *)
+		col[n] := CHR(best)
+	END (* FOR *)
+END Greys;
+
+
+PROCEDURE Render(F : Frame);
+(* draw page F.page at F.zoom into F.pict *)
+VAR col : ARRAY 256 OF CHAR;	a, e : LONGINT;	ch : CHAR;
+BEGIN (* Render *)
+	zoom := F.zoom;	pictW := (pageW + zoom - 1) DIV zoom;	pictH := (pageH + zoom - 1) DIV zoom;
+	IF (F.pict = NIL) OR (F.pict.width # pictW) OR (F.pict.height # pictH) THEN
+		F.pict := NIL;	NEW(F.pict);	Pictures.Create(F.pict, SHORT(pictW), SHORT(pictH), 8)
+	ELSE Pictures.ReplConst(F.pict, white, 0, 0, SHORT(pictW), SHORT(pictH), Display.replace)
+	END; (* IF *)
+	pict := F.pict;
+	pos := beginofpage[F.page];
+	IF ~DoPage() THEN error(43) END; (* IF *)
+	Greys(col);
+	a := pict.address;	e := a + pictW * pictH;
+	WHILE a < e DO SYSTEM.GET(a, ch);	SYSTEM.PUT(a, col[ORD(ch)]);	INC(a) END; (* WHILE *)
+	F.pictPage := F.page;	F.pictZoom := F.zoom;	pict := NIL
+END Render;
+
+
+PROCEDURE FitZoom(F : Frame) : LONGINT;
+(* the zoom that shows the whole page in F *)
+VAR z : LONGINT;
+BEGIN (* FitZoom *)
+	z := MinZoom;
+	WHILE (z < MaxZoom) & (((pageW + z - 1) DIV z > F.W) OR ((pageH + z - 1) DIV z > F.H)) DO INC(z) END; (* WHILE *)
+	RETURN z
+END FitZoom;
+
+
+PROCEDURE Ensure(F : Frame) : BOOLEAN;
+(* the file of F read, its page drawn *)
+BEGIN (* Ensure *)
+	IF (loaded # F.name) & ~Load(F.name) THEN RETURN FALSE END; (* IF *)
+	IF totalpages <= 0 THEN RETURN FALSE END; (* IF *)
+	IF F.page >= totalpages THEN F.page := totalpages - 1 END; (* IF *)
+	IF F.page < 0 THEN F.page := 0 END; (* IF *)
+	IF F.fit THEN F.zoom := FitZoom(F) END; (* IF *)
+	IF (F.pict = NIL) OR (F.pictPage # F.page) OR (F.pictZoom # F.zoom) THEN Render(F) END; (* IF *)
+	RETURN TRUE
+END Ensure;
+
+
+PROCEDURE Place(F : Frame);
+(* a picture narrower or lower than F in its middle, else with no grey between its edges and those of F *)
+VAR w, h : LONGINT;
+BEGIN (* Place *)
+	w := F.pict.width;	h := F.pict.height;
+	IF w <= F.W THEN F.ox := (F.W - w) DIV 2
+	ELSIF F.ox > 0 THEN F.ox := 0
+	ELSIF F.ox < F.W - w THEN F.ox := F.W - w
+	END; (* IF *)
+	IF h <= F.H THEN F.oy := (F.H - h) DIV 2
+	ELSIF F.oy > 0 THEN F.oy := 0
+	ELSIF F.oy < F.H - h THEN F.oy := F.H - h
+	END (* IF *)
+END Place;
+
+
+PROCEDURE Title(F : Frame);
+(* the name in the menu of the viewer of F followed by the page and the number of pages *)
+VAR V : Viewers.Viewer;	T : Texts.Text;	R : Texts.Reader;	W : Texts.Writer;	ch : CHAR;	n : LONGINT;
+BEGIN (* Title *)
+	V := Viewers.This(F.X, F.Y);
+	IF (V # NIL) & (V.dsc # NIL) & (V.dsc.next = F) & (V.dsc IS TextFrames.Frame) THEN
+		T := V.dsc(TextFrames.Frame).text;	n := 0;
+		Texts.OpenReader(R, T, 0);	Texts.Read(R, ch);
+		WHILE ~R.eot & (ch # "|") DO INC(n);	Texts.Read(R, ch) END; (* WHILE *)
+		IF ~R.eot THEN
+			Texts.OpenWriter(W);	Texts.WriteString(W, F.name);	Texts.WriteString(W, "  ");
+			Texts.WriteInt(W, F.page + 1, 1);	Texts.Write(W, "/");	Texts.WriteInt(W, totalpages, 1);	Texts.Write(W, " ");
+			Texts.Replace(T, 0, n, W.buf)
+		END (* IF *)
+	END (* IF *)
+END Title;
+
+
+PROCEDURE Restore(F : Frame);
+VAR x, y, w, h : LONGINT;
+BEGIN (* Restore *)
+	IF (F.W > 0) & (F.H > 0) THEN
+		Oberon.RemoveMarks(F.X, F.Y, F.W, F.H);
+		Display.SetClip(F.X, F.Y, F.W, F.H);
+		IF Ensure(F) THEN
+			Place(F);
+			x := F.X + F.ox;	y := F.Y + F.oy;	w := F.pict.width;	h := F.pict.height;
+			Display.ReplConst(12, F.X, F.Y, x - F.X, F.H, Display.replace);
+			Display.ReplConst(12, x + w, F.Y, F.X + F.W - x - w, F.H, Display.replace);
+			Display.ReplConst(12, x, F.Y, w, y - F.Y, Display.replace);
+			Display.ReplConst(12, x, y + h, w, F.Y + F.H - y - h, Display.replace);
+			Pictures.DisplayBlock(F.pict, 0, 0, SHORT(w), SHORT(h), SHORT(x), SHORT(y), Display.replace);
+			IF (F.titlePage # F.page) OR (F.titleCount # totalpages) THEN
+				F.titlePage := F.page;	F.titleCount := totalpages;	Title(F)
+			END (* IF *)
+		ELSE Display.ReplConst(12, F.X, F.Y, F.W, F.H, Display.replace)
+		END; (* IF *)
+		Display.ResetClip
+	END (* IF *)
+END Restore;
+
+
+PROCEDURE Go(F : Frame; n : LONGINT; top : BOOLEAN);
+(* to page n, its top or its bottom *)
+BEGIN (* Go *)
+	IF n >= totalpages THEN n := totalpages - 1 END; (* IF *)
+	IF n < 0 THEN n := 0 END; (* IF *)
+	IF n # F.page THEN
+		F.page := n;
+		IF top THEN F.oy := MIN(LONGINT) DIV 2 ELSE F.oy := MAX(LONGINT) DIV 2 END (* IF *)
+	END (* IF *)
+END Go;
+
+
+PROCEDURE Zoom(F : Frame; z : LONGINT);
+(* to zoom z, the point in the middle of F staying there *)
+VAR cx, cy, h : LONGINT;
+BEGIN (* Zoom *)
+	IF z < MinZoom THEN z := MinZoom ELSIF z > MaxZoom THEN z := MaxZoom END; (* IF *)
+	IF z # F.zoom THEN
+		cx := (F.W DIV 2 - F.ox) * F.zoom;	cy := (F.oy + F.pict.height - F.H DIV 2) * F.zoom;
+		F.zoom := z;	F.fit := FALSE;	h := (pageH + z - 1) DIV z;
+		F.ox := F.W DIV 2 - cx DIV z;	F.oy := F.H DIV 2 - h + cy DIV z
+	END (* IF *)
+END Zoom;
+
+
+PROCEDURE Key(F : Frame; ch : CHAR);
+VAR V : Viewers.Viewer;
+BEGIN (* Key *)
+	IF (ch = "r") OR (ch = "R") THEN loaded := "";	F.pictPage := -1	(* read the file again *)
+	ELSIF (ch = "q") OR (ch = "Q") THEN
+		V := Viewers.This(F.X, F.Y);
+		IF (V # NIL) & (V.dsc # NIL) & (V.dsc.next = F) THEN Viewers.Close(V) END; (* IF *)
+		RETURN
+	END; (* IF *)
+	IF ~Ensure(F) THEN Restore(F);	RETURN END; (* IF *)
+	CASE ch OF
+		"n", 0A3X : Go(F, F.page + 1, TRUE)	(* next page, page down *)
+		| "p", 0A2X : Go(F, F.page - 1, TRUE)	(* previous page, page up *)
+		| "N" : Go(F, F.page + 5, TRUE)
+		| "P" : Go(F, F.page - 5, TRUE)
+		| 0A8X : Go(F, 0, TRUE)	(* home *)
+		| 0A9X : Go(F, totalpages - 1, TRUE)	(* end *)
+		| " " : IF F.oy < 0 THEN INC(F.oy, F.H * 9 DIV 10) ELSE Go(F, F.page + 1, TRUE) END (* IF *)
+		| 7FX, 08X : IF F.oy + F.pict.height > F.H THEN DEC(F.oy, F.H * 9 DIV 10) ELSE Go(F, F.page - 1, FALSE) END (* IF *)
+		| "+", "=" : Zoom(F, F.zoom - 1)
+		| "-" : Zoom(F, F.zoom + 1)
+		| "f", "F" : F.fit := TRUE
+		| "k", 0C1X : DEC(F.oy, Step)
+		| "j", 0C2X : INC(F.oy, Step)
+		| "h", 0C4X : INC(F.ox, Step)
+		| "l", 0C3X : DEC(F.ox, Step)
+	ELSE
+	END; (* CASE *)
+	Restore(F)
+END Key;
+
+
+PROCEDURE Track(F : Frame; keys : SET; x, y : INTEGER);
+(* left: the keys go to F; middle: the page follows the mouse *)
+VAR x0, y0 : INTEGER;	ox, oy : LONGINT;
+BEGIN (* Track *)
+	IF 2 IN keys THEN
+		Oberon.Defocus;	F.focus := TRUE;
+		REPEAT Input.Mouse(keys, x, y);	Oberon.DrawCursor(Oberon.Mouse, Oberon.Arrow, x, y) UNTIL keys = {}
+	ELSIF (1 IN keys) & Ensure(F) THEN
+		x0 := x;	y0 := y;	ox := F.ox;	oy := F.oy;
+		REPEAT
+			Input.Mouse(keys, x, y);
+			IF (F.ox # ox + x - x0) OR (F.oy # oy + y - y0) THEN F.ox := ox + x - x0;	F.oy := oy + y - y0;	Restore(F) END; (* IF *)
+			Oberon.DrawCursor(Oberon.Mouse, Oberon.Arrow, x, y)
+		UNTIL keys = {}
+	ELSIF keys # {} THEN
+		REPEAT Input.Mouse(keys, x, y);	Oberon.DrawCursor(Oberon.Mouse, Oberon.Arrow, x, y) UNTIL keys = {}
+	ELSE Oberon.DrawCursor(Oberon.Mouse, Oberon.Arrow, x, y)
+	END (* IF *)
+END Track;
+
+
+PROCEDURE Handle*(F : Objects.Object; VAR M : Objects.ObjMsg);
+VAR G : Frame;
+BEGIN (* Handle *)
+	WITH F : Frame DO
+		IF M IS Oberon.InputMsg THEN
+			WITH M : Oberon.InputMsg DO
+				IF M.id = Oberon.track THEN Track(F, M.keys, M.X, M.Y);	M.res := 0
+				ELSIF (M.id = Oberon.consume) & F.focus THEN Key(F, M.ch);	M.res := 0
+				END (* IF *)
+			END
+		ELSIF M IS Oberon.ControlMsg THEN
+			WITH M : Oberon.ControlMsg DO
+				IF (M.id = Oberon.defocus) OR (M.id = Oberon.neutralize) THEN F.focus := FALSE END (* IF *)
+			END
+		ELSIF M IS Display.ModifyMsg THEN
+			WITH M : Display.ModifyMsg DO
+				IF M.F = F THEN F.X := M.X;	F.Y := M.Y;	F.W := M.W;	F.H := M.H;	Restore(F) END (* IF *)
+			END
+		ELSIF M IS Display.DisplayMsg THEN
+			WITH M : Display.DisplayMsg DO
+				IF (M.device = Display.screen) & ((M.F = NIL) OR (M.F = F)) THEN Restore(F) END (* IF *)
+			END
+		ELSIF M IS Objects.CopyMsg THEN
+			WITH M : Objects.CopyMsg DO
+				NEW(G);	G.handle := F.handle;	G.name := F.name;	G.page := F.page;	G.zoom := F.zoom;	G.fit := F.fit;
+				G.ox := F.ox;	G.oy := F.oy;	G.titlePage := -1;	M.obj := G
+			END
+		END (* IF *)
+	END
+END Handle;
+
+
+PROCEDURE This() : Frame;
+(* the frame of the viewer of the command, else of the marked viewer *)
+VAR V : Viewers.Viewer;
+BEGIN (* This *)
+	V := Oberon.Par.vwr;
+	IF (V = NIL) OR (V.dsc = NIL) OR (V.dsc.next = NIL) OR ~(V.dsc.next IS Frame) THEN V := Oberon.MarkedViewer() END; (* IF *)
+	IF (V # NIL) & (V.dsc # NIL) & (V.dsc.next # NIL) & (V.dsc.next IS Frame) THEN RETURN V.dsc.next(Frame)
+	ELSE RETURN NIL
+	END (* IF *)
+END This;
+
+
+(** the number of pages of the DVI file name, -1 if it cannot be read **)
+PROCEDURE Pages*(name : ARRAY OF CHAR) : LONGINT;
+BEGIN (* Pages *)
+	IF (loaded # name) & ~Load(name) THEN RETURN -1 END; (* IF *)
+	RETURN totalpages
+END Pages;
+
+
+(** page (from 0) of the DVI file name as a picture, zoom pixels at 600 dpi in one of the picture each way
+	(2 to 15), with the greys of the palette; NIL for a file that cannot be read or a page it does not have **)
+PROCEDURE Page*(name : ARRAY OF CHAR; page, zoom : LONGINT) : Pictures.Picture;
+VAR F : Frame;
+BEGIN (* Page *)
+	IF (loaded # name) & ~Load(name) OR (page < 0) OR (page >= totalpages) THEN RETURN NIL END; (* IF *)
+	IF zoom < MinZoom THEN zoom := MinZoom ELSIF zoom > MaxZoom THEN zoom := MaxZoom END; (* IF *)
+	NEW(F);	COPY(name, F.name);	F.page := page;	F.zoom := zoom;	Render(F);
+	RETURN F.pict
+END Page;
+
+
+(** TeXView.Open name: a viewer of the DVI file name (.dvi added to a name without one) or of the selection (^) **)
+PROCEDURE Open*;
+VAR S : Texts.Scanner;	T : Texts.Text;	beg, end, time, i : LONGINT;	dot : BOOLEAN;
+	name : ARRAY 128 OF CHAR;	F : Frame;	V : Viewers.Viewer;	X, Y, DX : INTEGER;
+BEGIN (* Open *)
+	Texts.OpenScanner(S, Oberon.Par.text, Oberon.Par.pos);	Texts.Scan(S);
+	IF (S.class = Texts.Char) & (S.c = "^") THEN
+		Oberon.GetSelection(T, beg, end, time);
+		IF time >= 0 THEN Texts.OpenScanner(S, T, beg);	Texts.Scan(S) END (* IF *)
+	END; (* IF *)
+	IF (S.class = Texts.Name) OR (S.class = Texts.String) THEN
+		COPY(S.s, name);	i := 0;	dot := FALSE;
+		WHILE name[i] # 0X DO
+			IF name[i] = "." THEN dot := TRUE ELSIF name[i] = "/" THEN dot := FALSE END; (* IF *)
+			INC(i)
+		END; (* WHILE *)
+		IF ~dot & (i < LEN(name) - 4) THEN name[i] := ".";	name[i+1] := "d";	name[i+2] := "v";	name[i+3] := "i";	name[i+4] := 0X END; (* IF *)
+		IF Load(name) THEN
+			NEW(F);	F.handle := Handle;	COPY(name, F.name);	F.page := 0;	F.fit := TRUE;	F.focus := FALSE;
+			F.ox := 0;	F.oy := MIN(LONGINT) DIV 2;	F.pictPage := -1;	F.titlePage := -1;
+			IF Oberon.Par.vwr # NIL THEN DX := Oberon.Par.vwr.X ELSE DX := Oberon.Mouse.X END; (* IF *)
+			Oberon.AllocateUserViewer(DX, X, Y);
+			V := MenuViewers.New(TextFrames.NewMenu(name, Menu), F, TextFrames.menuH, X, Y)
+		END (* IF *)
+	ELSE Out.String("usage: TeXView.Open name.dvi (or ^ for the selection)");	Out.Ln
+	END (* IF *)
+END Open;
+
+
+(** TeXView.View: as Open, the name of Edward's viewer **)
+PROCEDURE View*;
+BEGIN (* View *)
+	Open
 END View;
 
 
+(** TeXView.Next, Prev, Reload: in the menu of a viewer of TeXView, or for the marked viewer **)
+PROCEDURE Next*;
+VAR F : Frame;
+BEGIN (* Next *)
+	F := This();	IF F # NIL THEN Key(F, "n") END (* IF *)
+END Next;
+
+
+PROCEDURE Prev*;
+VAR F : Frame;
+BEGIN (* Prev *)
+	F := This();	IF F # NIL THEN Key(F, "p") END (* IF *)
+END Prev;
+
+
+PROCEDURE Reload*;
+VAR F : Frame;
+BEGIN (* Reload *)
+	F := This();	IF F # NIL THEN Key(F, "r") END (* IF *)
+END Reload;
+
+
 BEGIN (* TeXView *)
+	TPK.Init();	toOut := FALSE;	loaded := ""
 END TeXView.
