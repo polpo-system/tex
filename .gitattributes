@@ -1,0 +1,4 @@
+*.Mod linguist-language=Oberon
+*.tfm binary
+*.fmt binary
+*.ref binary

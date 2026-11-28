@@ -1,0 +1,103 @@
+# tex
+
+TeX for [polpo](https://github.com/polpo-system/polpo): Edward Muller's Oberon TeX, a translation of
+Donald Knuth's TeX 3.14159 to Oberon made for Native Oberon in 1999 and 2000, with plain TeX, LaTeX 2e
+and the metrics of the fonts they use. It typesets in the console and in the desktop, on all of
+polpo's machines, and writes DVI files.
+
+```
+portia.Install tex
+```
+
+## Using it
+
+```
+TeX.TeX file      typesets file.tex with plain TeX into file.dvi, the log into file.log
+TeX.LaTeX file    the same with LaTeX 2e
+TeX.Help          what the commands do
+```
+
+From a Linux shell, `loksh TeX.LaTeX paper` typesets `paper.tex` in the current directory; in the
+shell of loksh it is `TeX.LaTeX paper`, and in the desktop a middle click on `TeX.LaTeX paper ~`.
+TeX reads the document from the current directory and writes the DVI file, the log and the other
+files it makes (`.aux`, `.toc`) there. LaTeX needs a second run when it says that labels may have
+changed. `tools/TeX.Tool` has the commands and a small document to try.
+
+TeX looks for a file in the current directory, then on the search path of polpo (the root,
+`share/`, `tools/`, `fonts/`), then in `share/tex/`, where this package keeps the formats, the
+classes and packages of LaTeX and the font metrics. A document can bring files of its own in its
+directory.
+
+On a terminal TeX stops after an error and asks: Enter goes on, X stops, H explains the error,
+I inserts what you type next. In the desktop, or with the input of loksh from a file, nobody can
+answer, so TeX goes on as in `\nonstopmode`; the messages are in `System.Log` and in the log file.
+A fatal error, such as a missing file in nonstop mode, ends the run with TRAP 99 after the DVI file
+and the log are written.
+
+polpo has no DVI viewer yet: show or print the DVI files with the programs of another system
+(xdvi, dvipng, dvips, dvipdfmx).
+
+## What is in it
+
+- `plain.fmt`: plain TeX 3.14159 with the hyphenation patterns of American English (babel 3.6h).
+- `lplain.fmt`: LaTeX 2e of 1996/12/01, patch level 1.
+- The classes article, report, book, letter, proc, slides and minimal with their options, the font
+  definitions and encodings of standard LaTeX, latex209.def for documents of LaTeX 2.09, and the
+  packages that common documents use: amsmath, amssymb, array, tabularx, longtable, multicol,
+  verbatim, alltt, calc, ifthen, enumerate, theorem, fancyhdr, graphics, graphicx, color, url,
+  latexsym, makeidx and others.
+- The metrics (TFM files) of Computer Modern, of the LaTeX symbol, line and circle fonts, of the
+  AMS symbol fonts and of the Euler fonts.
+
+These files come from teTeX of 1998 and 1999, as the archives of ETH Oberon have them; the text
+files are Oberon texts, which TeX reads as they are.
+
+## Limits
+
+- This is TeX 3.14159 of 1995. TeX Live has TeX 3.141592653, which since 2008 adds up the glue of
+  a line before it rounds it: where spaces stretch or shrink, its DVI files can put words 1 sp
+  (65536 sp are a point) away from where this TeX puts them. In the documents compared, all else
+  agreed.
+- The LaTeX format is older (1996/12/01) than the classes and packages (1998): multicol and slides
+  warn that they want a newer one, and go on.
+- TeX cannot make formats yet: the procedures that write them are empty.
+- The archives in Contrib/TeX of ETH Oberon have much more of teTeX: all its packages, the EC fonts,
+  the languages of babel, the fonts as bitmaps, the manuals. Only what the documents above need is
+  here.
+
+## Changes for polpo
+
+The first commits are the files as they came out of the archives (`TeXBeta236Src.Arc` and the
+Base and Fonts archives of Contrib/TeX), then the sources as plain text. The changes after them:
+
+- the messages go through Out, so TeX runs in the console without the desktop;
+- the format files are read by arithmetic, on machines of either byte order;
+- procedures are declared before their first use, as the compilers other than the x86 one want;
+- glue is computed in double precision, as in TeX Live, so every machine writes the same DVI file;
+- negative halves are rounded away from zero, as Pascal does;
+- after a fatal error the DVI file and the log are finished, and a run that ends normally after
+  errors no longer stops with a trap;
+- TeX asks on the terminal of the console, and runs in nonstop mode without one;
+- TeX's own files are found in `share/tex/`, new files are made in the current directory, and file
+  names may have 255 characters;
+- `TeX.Help`, and `TeX.TeX` chooses plain TeX also after `TeX.LaTeX`;
+- two debug messages of the author no longer appear on the terminal;
+- hlistout sets its goto at the start of each pass, as the other loops of the port do: an old value
+  made it read past the memory of TeX after the characters of a box.
+
+## Tests
+
+`test/TeXTest.Mod` typesets the documents of `test/` (plain TeX, LaTeX 2e with the packages above,
+LaTeX 2.09, an error in nonstop mode) and compares the DVI files with the ones made on x86 (`.ref`),
+all but the date in their first bytes. `portia.Install /t tex` runs it.
+
+`doc/report.tex` is the report of the author on his port (University of Stellenbosch, 1999). It uses
+`a4paper.sty`, which is not here: without that option it typesets with `TeX.LaTeX`.
+
+## License
+
+The Oberon sources carry the license of ETH Oberon (`LICENSE.ETH`); they are a translation of TeX,
+which Donald Knuth wrote and placed under his own terms. The files of LaTeX are under the LaTeX
+Project Public License, as each of them says; plain TeX, Computer Modern and the other fonts are
+under the terms of their authors. The files written for polpo (`tools/`, `test/`, this README) are
+under the GNU General Public License, version 3 (`LICENSE`).
