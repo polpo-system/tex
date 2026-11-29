@@ -11,7 +11,7 @@ Refer to the general ETH Oberon System license contract available at: http://www
 
 MODULE TeXGlobals;
 
-IMPORT Files, In, Out := TeXOut, Strings, S := SYSTEM, Oberon := Oberon0;
+IMPORT Files, In, Out := TeXOut, Strings, S := SYSTEM, Oberon := Oberon0, Texts0;
 
 CONST
 	(* change this when a new version is released *)
@@ -128,6 +128,7 @@ VAR
 	(*xord* : ARRAY 256 OF ASCIIcode;*)
 	(*xchr* : ARRAY 256 OF CHAR;	(*ASCIIcode;*)*)
 	nameoffile* : ARRAY 262 OF CHAR;  (* polpo: PATHMAX, ".tex" and 0X *)
+	docdir : ARRAY 262 OF CHAR;	(* polpo: the directory of the document named in the command, with its last "/", or "" *)
 	namelength* : LONGINT;
 	buffer* : GenLongintPtr;	(*ARRAY 3001 OF ASCIIcode;*)
 	first* : LONGINT;
@@ -871,7 +872,7 @@ CONST
 	OldTextBlockId = 1X;	OldTextSpex = 0F0X;
 VAR
 	ch, type, tag : CHAR;	len, hlen, tlen : LONGINT;
-	path : ARRAY 272 OF CHAR;	i, j : LONGINT;
+	path : ARRAY 530 OF CHAR;	i, j : LONGINT;
 
 	PROCEDURE pchar(ch : CHAR);
 	BEGIN (* pchar *)
@@ -890,6 +891,11 @@ VAR
 BEGIN (* reset *)
 	Debug("TG.reset");
 	f := Files.Old(nameoffile);	(* open old file for input *)
+	IF (f = NIL) & (nameoffile[0] # "/") & (docdir[0] # 0X) THEN	(* polpo: then in the directory of the document *)
+		i := 0;	WHILE docdir[i] # 0X DO path[i] := docdir[i];	INC(i) END;
+		j := 0;	WHILE nameoffile[j] # 0X DO path[i] := nameoffile[j];	INC(i);	INC(j) END;
+		path[i] := 0X;	f := Files.Old(path)
+	END;
 	IF (f = NIL) & (nameoffile[0] # "/") THEN	(* polpo: then in share/tex/ of polpo, where the package keeps them *)
 		path := "share/tex/";	i := 0;	j := 10;
 		WHILE nameoffile[i] # 0X DO path[j] := nameoffile[i];	INC(i);	INC(j) END;
@@ -4396,15 +4402,36 @@ BEGIN
 	RETURN f # NIL
 END Found;
 
+(* polpo: the word after the command, or the "string", or with ^ that of the selection, up to LEN(name) - 1
+	characters (In.String cut it at 63) *)
+PROCEDURE Argument(VAR name : ARRAY OF CHAR) : BOOLEAN;
+VAR R : Texts0.Reader;	T : Texts0.Text;	ch : CHAR;	i, beg, end, time : LONGINT;	q : BOOLEAN;
+BEGIN
+	Texts0.OpenReader(R, Oberon.Par.text, Oberon.Par.pos);	Texts0.Read(R, ch);
+	WHILE ~R.eot & ((ch = " ") OR (ch = 9X)) DO Texts0.Read(R, ch) END;
+	IF (ch = "^") & (In.selection # NIL) THEN
+		In.selection(T, beg, end, time);
+		IF time < 0 THEN RETURN FALSE END;
+		Texts0.OpenReader(R, T, beg);	Texts0.Read(R, ch);
+		WHILE ~R.eot & (ch <= " ") DO Texts0.Read(R, ch) END
+	END;
+	q := ch = 22X;
+	IF q THEN Texts0.Read(R, ch) END;
+	i := 0;
+	WHILE ~R.eot & (i < LEN(name) - 1) & (q & (ch # 22X) & (ch # 0DX) & (ch # 0AX) OR ~q & (ch > " ") & (ch # "~")) DO
+		name[i] := ch;	INC(i);	Texts0.Read(R, ch)
+	END;
+	name[i] := 0X;
+	RETURN i > 0
+END Argument;
+
 PROCEDURE initterminal*() : BOOLEAN;
 (* LABEL : 10 *)
-VAR i : LONGINT;
+VAR i, k : LONGINT;
 	name : ARRAY 256 OF CHAR;	path : ARRAY 270 OF CHAR;
 BEGIN
 	Debug("TG.initterminal");
-	In.Open;
-	In.String(name);
-	IF ~In.Done THEN
+	IF ~Argument(name) THEN
 		termwritestring("usage: TeX.TeX file (plain TeX) or TeX.LaTeX file (LaTeX); TeX.Help says more");	termwriteln;
 		RETURN FALSE
 	END; (* IF *)
@@ -4413,6 +4440,12 @@ BEGIN
 		termwritestring(" not found in the current directory or on the search path of polpo");	termwriteln;
 		RETURN FALSE
 	END; (* IF *)
+	i := 0;	k := -1;	(* polpo: TeX looks for the files it reads in the directory of the document too *)
+	WHILE name[i] # 0X DO
+		IF name[i] = "/" THEN k := i END;
+		docdir[i] := name[i];	INC(i)
+	END;
+	docdir[k + 1] := 0X;
 	i := 0;	last := first;
 	WHILE name[i] # 0X DO
 		buffer[last] := ORD(name[i]);	INC(i);	INC(last);
