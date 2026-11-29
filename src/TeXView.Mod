@@ -48,7 +48,7 @@ TYPE
 		the picture of the page has its lower left corner at X + ox, Y + oy *)
 	Frame* = POINTER TO FrameDesc;
 	FrameDesc* = RECORD (Display.FrameDesc)
-		name: ARRAY 128 OF CHAR;
+		name: ARRAY 256 OF CHAR;
 		page, zoom, ox, oy: LONGINT;
 		focus, fit: BOOLEAN;	(* keys go to the frame; the zoom follows the size of the frame *)
 		pict: Pictures.Picture;
@@ -132,7 +132,7 @@ VAR
 	r : Files.Rider;					(* rider for TFM file *)
 	TFMFile : Files.File;			(* current TFM file *)
 
-	DVIname : ARRAY 128 OF CHAR;	(* current DVI filename *)
+	DVIname : ARRAY 256 OF CHAR;	(* current DVI filename *)
 	toOut : BOOLEAN;	(* polpo: the messages of error go to Out, the others nowhere *)
 
 
@@ -190,7 +190,7 @@ VAR
 		the page pageW by pageH pixels, the DVI origin one inch from its upper left corner *)
 	pict : Pictures.Picture;
 	zoom, pageW, pageH, pictW, pictH : LONGINT;
-	loaded : ARRAY 128 OF CHAR;	(* the DVI file read *)
+	loaded : ARRAY 256 OF CHAR;	(* the DVI file read *)
 
 
 (*--------------------------- Forward Declarations ------------------------------*)
@@ -1689,9 +1689,22 @@ BEGIN (* Place *)
 END Place;
 
 
+(* the name without its directory *)
+PROCEDURE Base(name : ARRAY OF CHAR; VAR base : ARRAY OF CHAR);
+VAR i, j : LONGINT;
+BEGIN (* Base *)
+	i := 0;	j := 0;
+	WHILE name[i] # 0X DO
+		IF name[i] = "/" THEN j := 0 ELSIF j < LEN(base) - 1 THEN base[j] := name[i];	INC(j) END; (* IF *)
+		INC(i)
+	END; (* WHILE *)
+	base[j] := 0X
+END Base;
+
+
 PROCEDURE Title(F : Frame);
 (* the name in the menu of the viewer of F followed by the page and the number of pages *)
-VAR V : Viewers.Viewer;	T : Texts.Text;	R : Texts.Reader;	W : Texts.Writer;	ch : CHAR;	n : LONGINT;
+VAR V : Viewers.Viewer;	T : Texts.Text;	R : Texts.Reader;	W : Texts.Writer;	ch : CHAR;	n : LONGINT;	base : ARRAY 256 OF CHAR;
 BEGIN (* Title *)
 	V := Viewers.This(F.X, F.Y);
 	IF (V # NIL) & (V.dsc # NIL) & (V.dsc.next = F) & (V.dsc IS TextFrames.Frame) THEN
@@ -1699,7 +1712,7 @@ BEGIN (* Title *)
 		Texts.OpenReader(R, T, 0);	Texts.Read(R, ch);
 		WHILE ~R.eot & (ch # "|") DO INC(n);	Texts.Read(R, ch) END; (* WHILE *)
 		IF ~R.eot THEN
-			Texts.OpenWriter(W);	Texts.WriteString(W, F.name);	Texts.WriteString(W, "  ");
+			Base(F.name, base);	Texts.OpenWriter(W);	Texts.WriteString(W, base);	Texts.WriteString(W, "  ");
 			Texts.WriteInt(W, F.page + 1, 1);	Texts.Write(W, "/");	Texts.WriteInt(W, totalpages, 1);	Texts.Write(W, " ");
 			Texts.Replace(T, 0, n, W.buf)
 		END (* IF *)
@@ -1875,16 +1888,28 @@ END Page;
 
 (** TeXView.Open name: a viewer of the DVI file name (.dvi added to a name without one) or of the selection (^) **)
 PROCEDURE Open*;
-VAR S : Texts.Scanner;	T : Texts.Text;	beg, end, time, i : LONGINT;	dot : BOOLEAN;
-	name : ARRAY 128 OF CHAR;	F : Frame;	V : Viewers.Viewer;	X, Y, DX : INTEGER;
+VAR R : Texts.Reader;	T : Texts.Text;	beg, end, time, i : LONGINT;	dot, q : BOOLEAN;	ch : CHAR;
+	name : ARRAY 256 OF CHAR;	F : Frame;	V : Viewers.Viewer;	X, Y, DX : INTEGER;	base : ARRAY 256 OF CHAR;
 BEGIN (* Open *)
-	Texts.OpenScanner(S, Oberon.Par.text, Oberon.Par.pos);	Texts.Scan(S);
-	IF (S.class = Texts.Char) & (S.c = "^") THEN
+	Texts.OpenReader(R, Oberon.Par.text, Oberon.Par.pos);	Texts.Read(R, ch);	(* a name of up to 255 characters: the
+		scanner cuts at 63 *)
+	WHILE ~R.eot & ((ch = " ") OR (ch = 9X)) DO Texts.Read(R, ch) END; (* WHILE *)
+	IF ch = "^" THEN
 		Oberon.GetSelection(T, beg, end, time);
-		IF time >= 0 THEN Texts.OpenScanner(S, T, beg);	Texts.Scan(S) END (* IF *)
+		IF time >= 0 THEN
+			Texts.OpenReader(R, T, beg);	Texts.Read(R, ch);
+			WHILE ~R.eot & (ch <= " ") DO Texts.Read(R, ch) END (* WHILE *)
+		END (* IF *)
 	END; (* IF *)
-	IF (S.class = Texts.Name) OR (S.class = Texts.String) THEN
-		COPY(S.s, name);	i := 0;	dot := FALSE;
+	q := ch = 22X;
+	IF q THEN Texts.Read(R, ch) END; (* IF *)
+	i := 0;
+	WHILE ~R.eot & (i < LEN(name) - 1) & (q & (ch # 22X) & (ch # 0DX) & (ch # 0AX) OR ~q & (ch > " ") & (ch # "~")) DO
+		name[i] := ch;	INC(i);	Texts.Read(R, ch)
+	END; (* WHILE *)
+	name[i] := 0X;
+	IF (name[0] # 0X) & (name[0] # "^") THEN
+		i := 0;	dot := FALSE;
 		WHILE name[i] # 0X DO
 			IF name[i] = "." THEN dot := TRUE ELSIF name[i] = "/" THEN dot := FALSE END; (* IF *)
 			INC(i)
@@ -1895,7 +1920,8 @@ BEGIN (* Open *)
 			F.ox := 0;	F.oy := MIN(LONGINT) DIV 2;	F.pictPage := -1;	F.titlePage := -1;
 			IF Oberon.Par.vwr # NIL THEN DX := Oberon.Par.vwr.X ELSE DX := Oberon.Mouse.X END; (* IF *)
 			Oberon.AllocateUserViewer(DX, X, Y);
-			V := MenuViewers.New(TextFrames.NewMenu(name, Menu), F, TextFrames.menuH, X, Y)
+			Base(name, base);
+			V := MenuViewers.New(TextFrames.NewMenu(base, Menu), F, TextFrames.menuH, X, Y)
 		END (* IF *)
 	ELSE Out.String("usage: TeXView.Open name.dvi (or ^ for the selection)");	Out.Ln
 	END (* IF *)
