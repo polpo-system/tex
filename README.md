@@ -24,10 +24,13 @@ files it makes (`.aux`, `.toc`) there. LaTeX needs a second run when it says tha
 changed. `TeX.LaTeX small2e` and `TeX.LaTeX sample2e` typeset the two sample documents of LaTeX,
 which are in `share/tex/`; `tools/TeX.Tool` has them to click, and a small document to write.
 
-TeX looks for a file in the current directory, then on the search path of polpo (the root,
-`share/`, `tools/`, `fonts/`), then in `share/tex/`, where this package keeps the formats, the
-classes and packages of LaTeX and the font metrics. A document can bring files of its own in its
-directory.
+A document can be named by its path, as `TeX.LaTeX papers/paper` or
+`TeX.LaTeX /home/me/papers/paper` (up to 255 characters). TeX looks for a file in the current
+directory, then on the search path of polpo (the root, `share/`, `tools/`, `fonts/`), then in the
+directory of the document named in the command, then in `share/tex/`, where this package keeps the
+formats, the classes and packages of LaTeX and the font metrics. So a document finds the files it
+reads with `\input` or `\include` next to it, wherever it is; the DVI file, the log and the `.aux`
+file go into the current directory, as with other TeX systems.
 
 On a terminal TeX stops after an error and asks: Enter goes on, X stops, H explains the error,
 I inserts what you type next. In the desktop, or with the input of loksh from a file, nobody can
@@ -107,6 +110,8 @@ Base and Fonts archives of Contrib/TeX), then the sources as plain text. The cha
 - TeX's own files are found in `share/tex/`, new files are made in the current directory, and file
   names may have 255 characters;
 - `TeX.Help`, and `TeX.TeX` chooses plain TeX also after `TeX.LaTeX`;
+- the name in the command may have 255 characters (the scanner of Oberon cut it at 63), and the files a
+  document reads are also looked for in its directory;
 - a document that is not there is named before TeX starts, without the fatal error and the trap;
 - two debug messages of the author no longer appear on the terminal;
 - hlistout sets its goto at the start of each pass, as the other loops of the port do: an old value

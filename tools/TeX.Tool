@@ -24,10 +24,11 @@ For example:
   \section{A start} Hello, $e^{i\pi} + 1 = 0$.
   \end{document}
 
-TeX reads the document in the current directory, else on the search path of polpo or in
-share/tex/, and writes its files in the current directory (fs.Cd dir changes it). Its own
-files, the formats, the classes and packages of LaTeX and the metrics of the fonts, are in
-share/tex/ of polpo.
+A path works too: TeX.LaTeX papers/paper ~ reads papers/paper.tex, or with a path from /.
+TeX looks for the document and the files it reads (\input, \include) in the current
+directory, on the search path of polpo, in the directory of the document and in share/tex/,
+and writes its files in the current directory (fs.Cd dir changes it). Its own files, the
+formats, the classes and packages of LaTeX and the metrics of the fonts, are in share/tex/.
 
 In the desktop TeX goes on after an error, as in \nonstopmode, and its messages go to
 System.Log; the log file has them all. In the console, on a terminal, it asks after an error:

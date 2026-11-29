@@ -1,6 +1,7 @@
 TeXView.Tool: the DVI viewer of Oberon TeX, Edward Muller's, in a viewer of the desktop
 
-TeXView.Open file ~      shows file.dvi, the whole first page (.dvi is added to a name without one)
+TeXView.Open file ~      shows file.dvi, the whole first page (.dvi is added to a name without one;
+                         a path works too, TeXView.Open papers/paper ~)
 TeXView.Open ^           the same for the selected name
 TeXView.Next             in the menu of the viewer: the next page
 TeXView.Prev             the page before
